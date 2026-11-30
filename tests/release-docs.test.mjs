@@ -30,8 +30,13 @@ test('README starts with a complete installation guide for teachers and pupils w
   const [learner, developer] = readme.split(/^## For developers\s*$/m);
   assert.ok(developer, 'Expected a separate developer section');
   const steps = learner.split('### Claude Desktop bundles on macOS and Windows\n')[1].split('\n### ')[0];
-  assert.deepEqual([...steps.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
-  for (const wording of [/teacher/, /18 and over/, /uninstall the earlier/, /Settings → Extensions/, /do not double-click/, /publisher warning/, /usage-log warning/, /Developer mode starts ticked/, /Untick/, /Quit Desktop completely/, /tray icon/, /Command-Q/, /new chat/, /Start Sekundanten and tell me its version/, /logging choice/, /computer’s own disk/])
+  assert.match(learner, /\[installation guide\]\(docs\/INSTALL\.md\)/);
+  const installation = await readFile(new URL('../docs/INSTALL.md', import.meta.url), 'utf8');
+  assert.deepEqual([...installation.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5', '6', '7', '8']);
+  for (const wording of [/Settings/, /Desktop app/, /Extensions/, /Manage/, /Drag \.MCPB or \.DXT files here to install/, /Uninstall/, /Plugins/, /usage-.*jsonl/, /tray icon/, /Command-Q/, /Dra \.MCPB- eller \.DXT-filer hit för att installera/, new RegExp(`sekundanten-${releaseVersion.replaceAll('.', '\\.')}-macos-test\\.mcpb`), new RegExp(`sekundanten-${releaseVersion.replaceAll('.', '\\.')}-windows-test\\.mcpb`)])
+    assert.match(installation, wording);
+  assert.ok(installation.includes(`**${releaseVersion}**`));
+  for (const wording of [/teacher/, /18 and over/, /uninstall the earlier/, /Settings → Desktop app → Extensions → Manage/, /Drag \.MCPB or \.DXT files here to install/, /publisher warning/, /usage-log warning/, /Developer mode starts ticked/, /Untick/, /Quit Desktop completely/, /tray icon/, /Command-Q/, /new chat/, /Start Sekundanten and tell me its version/, /logging choice/, /computer’s own disk/])
     assert.match(steps, wording);
   assert.ok(steps.includes(`**${releaseVersion}**`));
   assert.doesNotMatch(steps, /git clone|npm ci|```json|SHA-256|Node 24/);
@@ -63,9 +68,17 @@ test('the route table distinguishes dated client installation evidence from auto
   assert.match(readme, /Automated test-suite results are separate evidence and do not establish that an installation route works in the intended client/);
   assert.ok(readme.indexOf('| Route |') < readme.indexOf('### Claude Desktop bundles'));
   const trial = await readFile(new URL('../docs/TRIAL.md', import.meta.url), 'utf8');
-  assert.match(trial, /\[five installation steps\]\(\.\.\/README\.md#claude-desktop-bundles-on-macos-and-windows\)/);
+  assert.match(trial, /\[installation guide\]\(INSTALL\.md\)/);
   assert.match(trial, /## Teacher and installer checklist/);
   assert.match(trial, /Building and automated checks do not establish readiness in Desktop/);
+});
+
+test('current installation instructions avoid the earlier Desktop route and double-click wording', async () => {
+  for (const file of ['README.md', 'docs/TRIAL.md', 'docs/WINDOWS.md']) {
+    const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /Settings → Extensions(?! →)/, file);
+    assert.doesNotMatch(text, /double-click/i, file);
+  }
 });
 
 test('public Markdown uses public repository installation and reporting wording', async () => {
@@ -228,7 +241,7 @@ test('Windows guides name Node saving, its share-denying lock and shared validat
   assert.match(glossary, /UV_FS_O_EXLOCK/); assert.match(glossary, /undocumented in Node/);
   const evidence = await readFile('docs/WINDOWS.md', 'utf8');
   assert.match(evidence, /Version 0\.0\.12 passed the whole automated suite on GitHub.s Windows Server/);
-  assert.match(evidence, /42181452805/);
+  assert.match(evidence, /Version 0\.0\.12 passed[^\n]*result recorded on 6 November 2026/);
   assert.match(evidence, /tester on Windows 11 with Node 24\.15/);
   assert.match(evidence, /full Windows 11 suite finished with failures and time-outs/);
   // Recorded platform evidence names the tested candidates, independently of the current package label.

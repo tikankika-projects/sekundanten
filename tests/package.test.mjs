@@ -91,7 +91,7 @@ before(async () => {
     assert.equal(command, 'npm');
     success(run([npmCli, ...args.map(arg => arg === '{OUT}' ? output : arg)]));
   }
-  unpack(join(output, `${pkg.name}-${pkg.version}.mcpb`), unpacked);
+  unpack(join(output, `${pkg.name}-${pkg.version}-macos-test.mcpb`), unpacked);
   entries = await files(unpacked);
   manifest = JSON.parse(await readFile(join(unpacked, 'manifest.json'), 'utf8'));
 }, { timeout: testTime(420_000) });
@@ -100,7 +100,7 @@ after(async () => { if (temporary) await rm(temporary, { recursive: true, force:
 test('the declared packaging steps leave exactly the promised archives in the offline fixture', async () => {
   const names = await readdir(output);
   assert.equal(names.length, build.expect_count);
-  assert.deepEqual(names.sort(), [`${pkg.name}-${pkg.version}-windows-test.mcpb`, `${pkg.name}-${pkg.version}.mcpb`].sort());
+  assert.deepEqual(names.sort(), [`${pkg.name}-${pkg.version}-windows-test.mcpb`, `${pkg.name}-${pkg.version}-macos-test.mcpb`].sort());
   for (const name of names) {
     assert.match(name, /^[A-Za-z0-9._\-]+$/);
     assert.ok(build.outputs.some(pattern => new RegExp('^' + pattern.split('*')
@@ -216,7 +216,7 @@ for (const choice of ['default', 'false']) test(`the unpacked bundle initialises
     assert.equal(start.structuredContent.loggingNotice.en.includes('Developer mode is on.'), developer === 'true');
     assert.equal(start.structuredContent.loggingNotice.sv.includes('Utvecklarläge är på.'), developer === 'true');
     assert.deepEqual(JSON.parse(start.content[0].text), start.structuredContent);
-    const archive = join(output, `${pkg.name}-${pkg.version}.mcpb`);
+    const archive = join(output, `${pkg.name}-${pkg.version}-macos-test.mcpb`);
     const bytes = await readFile(archive);
     console.log(`darwin smoke: ${bytes.length} bytes; ${entries.length} files; sha256 ${createHash('sha256').update(bytes).digest('hex')}; MCP initialise and tools/list passed`);
   } finally { await client.close(); }

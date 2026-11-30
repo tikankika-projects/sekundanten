@@ -142,7 +142,7 @@ try {
   // MCPB excludes lockfiles by default; retain the exact dependency evidence.
   await writeFile(join(stage, '.mcpbignore'), '!package-lock.json\n');
   await mkdir(outputDir, { recursive: true });
-  const filename = `${pkg.name}-${pkg.version}${values.platform === 'win32' ? '-windows-test' : ''}.mcpb`;
+  const filename = `${pkg.name}-${pkg.version}${values.platform === 'win32' ? '-windows-test' : '-macos-test'}.mcpb`;
   const archive = join(outputDir, filename);
   if (!await packExtension({ extensionPath: stage, outputPath: archive, silent: true }))
     throw new Error('MCPB validation or packing failed.');

@@ -1,6 +1,6 @@
 {
   "name": "sekundanten",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "private": true,
   "type": "module",
   "description": "Local MCP method delivery for Sekundanten",
@@ -31,5 +31,10 @@
     "@types/node": "26.4.0",
     "ajv": "8.20.0",
     "typescript": "7.0.2"
+  },
+  "overrides": {
+    "external-editor": {
+      "tmp": "^0.2.6"
+    }
   }
 }

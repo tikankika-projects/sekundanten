@@ -2,6 +2,14 @@
 
 All notable changes to Sekundanten are recorded here. “Box” names the read-only connection to your local folder.
 
+## [0.0.32] - 2026-11-30
+
+- Installation files are `sekundanten-0.0.32-macos-test.mcpb` for macOS and `sekundanten-0.0.32-windows-test.mcpb` for Windows, both test versions with Developer mode ticked by default; the macOS file now carries its platform and test label.
+- A new [installation guide](docs/INSTALL.md) follows Settings → Desktop app → Extensions → Manage and ends with dropping the file on the installation line and choosing Install. Earlier entries name the route Desktop used then.
+- Clarifies that 24 of the 36 method files have bodies available to the AI; the other 12 are component declarations. The trial guide states the local-stdio client restriction and that saving relies on the AI reporting your decision.
+- The last full Windows 11 Home run was of the 0.0.30 code: 2,817 tests, 2,610 passed, 3 failed, 204 skipped and 0 cancelled; basis: 448 tests, 0 failed and 93 skipped. The cause of the three course failures is not yet known. Version 0.0.32 has not been run on Windows; these earlier results do not establish bundle or client readiness.
+- A development-only dependency used to build the installation files now uses a fixed version of `tmp`. The program and its runtime dependencies are unchanged; the package files inside the installation file record the change.
+
 ## [0.0.31] - 2026-11-29
 
 - Includes 0.0.21 to 0.0.30, none of which was released separately.
@@ -197,11 +205,11 @@ All notable changes to Sekundanten are recorded here. “Box” names the read-o
 
 ## [0.0.8] - 2026-11-01
 
-The run numbers in this section refer to test runs made while the repository was private.
+These results were recorded on 1 November 2026 for the 0.0.8 release candidates.
 
-- Full Windows suite, GitHub Actions run 41321253597 on an earlier 0.0.8 release candidate: Node 24.22 (12 minutes) and Node 24.11 (26 minutes) each had 672 passed, 92 skipped by design and 0 failed; both completed without a hang.
-- Full Linux suite, GitHub Actions run 41330005990 on the later 0.0.8 release candidate: 1306 tests, 1280 passed, 0 failed and 26 skipped by design. The first native Linux run of the held-folder code, GitHub Actions run 41321256131 on the earlier 0.0.8 candidate, had 1305 tests, 1262 passed, 17 failed and 26 skipped; all 17 failures were test fault injections that missed the held-folder path, fixed in test files only.
-- Windows test selection, GitHub Actions run 41330009138 on the later 0.0.8 candidate ran the four changed test files on Node 24.11 and 24.22: each had 70 passed, 25 skipped by design and 0 failed. No manual Windows 11 or Linux run of this release has been made; Windows support is still being tested.
+- Full Windows suite in GitHub Actions, on an earlier 0.0.8 release candidate: Node 24.22 (12 minutes) and Node 24.11 (26 minutes) each had 672 passed, 92 skipped by design and 0 failed; both completed without a hang.
+- Full Linux suite in GitHub Actions, on the later 0.0.8 release candidate: 1306 tests, 1280 passed, 0 failed and 26 skipped by design. The first native Linux run of the held-folder code in GitHub Actions, on the earlier 0.0.8 candidate, had 1305 tests, 1262 passed, 17 failed and 26 skipped; all 17 failures were test fault injections that missed the held-folder path, fixed in test files only.
+- Windows test selection in GitHub Actions, on the later 0.0.8 candidate, ran the four changed test files on Node 24.11 and 24.22: each had 70 passed, 25 skipped by design and 0 failed. No manual Windows 11 or Linux run of this release has been made; Windows support is still being tested.
 - Supported Node versions are 24.11 and later, the LTS line; older Node 24 releases are no longer supported.
 - A full save journal refuses new operations before opening all earlier records, preserving existing outcomes without pruning.
 - Private temporary names are shorter.

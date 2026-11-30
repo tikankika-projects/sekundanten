@@ -47,7 +47,7 @@ test("strict: one valid stripped text passes without a release file", async t =>
 for (const [name, change, expected] of [
   ["missing required key", value => { delete value.title; }, "$.title required"],
   ["phrase status", value => { value.status = "first draft"; }, "$.status pattern"],
-  ["status with reading notes", value => { value.status = "draft, read by NK 30 September"; }, "$.status pattern"],
+  ["status with reading notes", value => { value.status = "draft, read by the owner 30 September"; }, "$.status pattern"],
   ["version with reading notes", value => { value.version = "0.1.0 read for release"; }, "$.version catalogue pattern"],
   ["multi-line summary", value => { value.summary = "First line\nSecond line"; }, "$.summary pattern"],
   ["impossible date", value => { value.updated = "2025-02-29"; }, "$.updated format"],

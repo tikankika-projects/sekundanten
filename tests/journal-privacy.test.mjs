@@ -42,7 +42,7 @@ for (const phase of ['after_create_prepared', 'after_create_published', 'after_c
     assert.equal(saved.ref, workspaceReadRef(`${f.own}/${saved.name}`));
     assert.deepEqual(saved.caller, { route: 'client', client: 'stdio' });
     const all = await privateFiles(join(f.root, '_system'));
-    // Original names are receipt metadata by the lead's ruling; request fields and bodies remain forbidden.
+    // Original names are receipt metadata by project decision; request fields and bodies remain forbidden.
     for (const text of [req.text, Buffer.from(req.text).toString('base64')]) assert.equal(all.includes(text), false);
     const restarted = await f.connect();
     if (phase === 'after_create_prepared') {
