@@ -1,0 +1,14 @@
+{
+  "build": {
+    "node": ">=24.11.0",
+    "steps": [
+      ["npm", "ci", "--ignore-scripts"],
+      ["npm", "run", "package", "--", "--output-dir", "{OUT}"],
+      ["npm", "run", "package", "--", "--output-dir", "{OUT}", "--platform", "win32"]
+    ],
+    "network": true,
+    "outputs": ["sekundanten-*.mcpb"],
+    "expect_count": 2,
+    "platforms": ["darwin"]
+  }
+}

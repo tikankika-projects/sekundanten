@@ -1,0 +1,327 @@
+{
+  "service": "sek",
+  "marker": ".sekundanten.json",
+  "layout": {
+    "folders": [
+      "kurser",
+      "mallar",
+      "min-riktning",
+      "portfolio",
+      "Eget material",
+      "Osorterat",
+      "mallar/becoming",
+      "mallar/capacities/omdome",
+      "mallar/capacities",
+      "mallar/capacities/self-regulated-learning",
+      "mallar/processes/remembering",
+      "mallar/processes",
+      "mallar/technical",
+      "mallar/components"
+    ],
+    "files": [
+      {
+        "path": "mallar/foundation.md",
+        "source": "methodology/foundation.md",
+        "version": "0.2.2"
+      },
+      {
+        "path": "mallar/entry.md",
+        "source": "methodology/entry.md",
+        "version": "0.1.0"
+      },
+      {
+        "path": "mallar/appropriation.md",
+        "source": "methodology/processes/appropriation/appropriation.md",
+        "version": "0.2.3"
+      },
+      {
+        "path": "mallar/making-sense.md",
+        "source": "methodology/processes/appropriation/making-sense.md",
+        "version": "0.2.1"
+      },
+      {
+        "path": "mallar/connecting.md",
+        "source": "methodology/processes/appropriation/connecting.md",
+        "version": "0.2.3"
+      },
+      {
+        "path": "mallar/developing-orientation.md",
+        "source": "methodology/processes/developing-orientation/developing-orientation.md",
+        "version": "0.2.2"
+      },
+      {
+        "path": "mallar/surveying.md",
+        "source": "methodology/processes/developing-orientation/surveying.md",
+        "version": "0.2.1"
+      },
+      {
+        "path": "mallar/setting-direction.md",
+        "source": "methodology/processes/developing-orientation/setting-direction.md",
+        "version": "0.2.1"
+      },
+      {
+        "path": "mallar/re-orienting.md",
+        "source": "methodology/processes/developing-orientation/re-orienting.md",
+        "version": "0.2.1"
+      },
+      {
+        "path": "mallar/finding-relevance.md",
+        "source": "methodology/processes/developing-orientation/finding-relevance.md",
+        "version": "0.2.1"
+      },
+      {
+        "path": "mallar/kontext.md",
+        "source": "templates/kontext.md",
+        "version": "0.0.1"
+      },
+      {
+        "path": "mallar/manifest.md",
+        "source": "templates/manifest.md",
+        "version": "0.0.1"
+      },
+      {
+        "path": "mallar/becoming/becoming.md",
+        "source": "methodology/becoming/becoming.md",
+        "version": "0.0.4"
+      },
+      {
+        "path": "mallar/capacities/omdome/evaluative-judgement.md",
+        "source": "methodology/capacities/omdome/evaluative-judgement.md",
+        "version": "0.0.3"
+      },
+      {
+        "path": "mallar/capacities/omdome/judging-claims.md",
+        "source": "methodology/capacities/omdome/judging-claims.md",
+        "version": "0.0.3"
+      },
+      {
+        "path": "mallar/capacities/omdome/omdome.md",
+        "source": "methodology/capacities/omdome/omdome.md",
+        "version": "0.0.3"
+      },
+      {
+        "path": "mallar/capacities/self-regulated-learning/adjusting.md",
+        "source": "methodology/capacities/self-regulated-learning/adjusting.md",
+        "version": "0.0.2"
+      },
+      {
+        "path": "mallar/capacities/self-regulated-learning/monitoring.md",
+        "source": "methodology/capacities/self-regulated-learning/monitoring.md",
+        "version": "0.0.2"
+      },
+      {
+        "path": "mallar/capacities/self-regulated-learning/planning.md",
+        "source": "methodology/capacities/self-regulated-learning/planning.md",
+        "version": "0.0.2"
+      },
+      {
+        "path": "mallar/capacities/self-regulated-learning/self-regulated-learning.md",
+        "source": "methodology/capacities/self-regulated-learning/self-regulated-learning.md",
+        "version": "0.0.4"
+      },
+      {
+        "path": "mallar/processes/remembering/remembering.md",
+        "source": "methodology/processes/remembering/remembering.md",
+        "version": "0.5.2"
+      },
+      {
+        "path": "mallar/processes/remembering/retrieving.md",
+        "source": "methodology/processes/remembering/retrieving.md",
+        "version": "0.4.2"
+      },
+      {
+        "path": "mallar/processes/remembering/returning.md",
+        "source": "methodology/processes/remembering/returning.md",
+        "version": "0.4.1"
+      },
+      {
+        "path": "mallar/processes/remembering/selecting.md",
+        "source": "methodology/processes/remembering/selecting.md",
+        "version": "0.4.1"
+      },
+      {
+        "path": "mallar/technical/setting-the-context.md",
+        "source": "methodology/technical/setting-the-context.md",
+        "version": "0.1.2"
+      },
+      {
+        "path": "mallar/components/adjust-way-of-working.md",
+        "source": "methodology/components/adjust-way-of-working.md",
+        "version": "0.0.7"
+      },
+      {
+        "path": "mallar/components/establish-course-context.md",
+        "source": "methodology/components/establish-course-context.md",
+        "version": "0.0.8"
+      },
+      {
+        "path": "mallar/components/examine-a-claim.md",
+        "source": "methodology/components/examine-a-claim.md",
+        "version": "0.0.7"
+      },
+      {
+        "path": "mallar/components/examine-a-connection.md",
+        "source": "methodology/components/examine-a-connection.md",
+        "version": "0.0.4"
+      },
+      {
+        "path": "mallar/components/examine-earlier-work.md",
+        "source": "methodology/components/examine-earlier-work.md",
+        "version": "0.0.6"
+      },
+      {
+        "path": "mallar/components/find-what-it-is-worth.md",
+        "source": "methodology/components/find-what-it-is-worth.md",
+        "version": "0.0.5"
+      },
+      {
+        "path": "mallar/components/making-content-intelligible.md",
+        "source": "methodology/components/making-content-intelligible.md",
+        "version": "0.0.6"
+      },
+      {
+        "path": "mallar/components/recall-attempt.md",
+        "source": "methodology/components/recall-attempt.md",
+        "version": "0.0.6"
+      },
+      {
+        "path": "mallar/components/return-to-practice.md",
+        "source": "methodology/components/return-to-practice.md",
+        "version": "0.0.6"
+      },
+      {
+        "path": "mallar/components/reviewing-and-reworking-text.md",
+        "source": "methodology/components/reviewing-and-reworking-text.md",
+        "version": "0.0.6"
+      },
+      {
+        "path": "mallar/components/say-what-she-wants.md",
+        "source": "methodology/components/say-what-she-wants.md",
+        "version": "0.0.7"
+      },
+      {
+        "path": "mallar/components/select-to-practise.md",
+        "source": "methodology/components/select-to-practise.md",
+        "version": "0.0.6"
+      },
+      {
+        "path": "mallar/components/take-up-or-resume.md",
+        "source": "methodology/components/take-up-or-resume.md",
+        "version": "0.0.6"
+      }
+    ],
+    "scopes": [
+      {
+        "ref": "scope:workspace",
+        "kind": "workspace"
+      }
+    ],
+    "components": [
+      {
+        "id": "courses",
+        "label": "Kurser",
+        "kind": "courses",
+        "folder": "kurser",
+        "scope": {
+          "ref": "scope:workspace",
+          "kind": "workspace"
+        },
+        "presentation": [
+          "tree"
+        ],
+        "operations": [],
+        "state": "unknown"
+      },
+      {
+        "id": "templates",
+        "label": "Mallar",
+        "kind": "templates",
+        "folder": "mallar",
+        "scope": {
+          "ref": "scope:workspace",
+          "kind": "workspace"
+        },
+        "presentation": [
+          "tree"
+        ],
+        "operations": [],
+        "state": "unknown"
+      },
+      {
+        "id": "portfolio",
+        "label": "Portfolio",
+        "kind": "portfolio",
+        "folder": "portfolio",
+        "scope": {
+          "ref": "scope:workspace",
+          "kind": "workspace"
+        },
+        "presentation": [
+          "tree"
+        ],
+        "operations": [],
+        "state": "unknown"
+      },
+      {
+        "id": "own",
+        "label": "Eget material",
+        "kind": "own",
+        "folder": "Eget material",
+        "scope": {
+          "ref": "scope:workspace",
+          "kind": "workspace"
+        },
+        "presentation": [
+          "tree"
+        ],
+        "operations": [],
+        "state": "unknown"
+      }
+    ],
+    "inbox": "Osorterat"
+  },
+  "legacy": [
+    {
+      "kind": "marker",
+      "id": "sek-workspace-1",
+      "path": ".sekundanten.json",
+      "fields": [
+        {
+          "name": "format",
+          "type": "string"
+        },
+        {
+          "name": "workspaceId",
+          "type": "string"
+        },
+        {
+          "name": "setupId",
+          "type": "string"
+        },
+        {
+          "name": "language",
+          "type": "string"
+        },
+        {
+          "name": "created",
+          "type": "string"
+        },
+        {
+          "name": "libraryIdentity",
+          "type": "string"
+        },
+        {
+          "name": "installedInventorySha256",
+          "type": "string"
+        }
+      ],
+      "scopes": [
+        {
+          "ref": "scope:workspace",
+          "kind": "workspace"
+        }
+      ],
+      "components": []
+    }
+  ]
+}

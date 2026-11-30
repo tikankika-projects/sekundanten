@@ -1,0 +1,82 @@
+{
+  "kinds": [
+    {
+      "id": "method",
+      "name": "Method copies",
+      "description": "Copies of the method texts for the course.",
+      "folder": "method",
+      "earlierFolder": "metod"
+    },
+    {
+      "id": "context",
+      "name": "Course context",
+      "description": "Texts about the context of the course.",
+      "folder": "context",
+      "earlierFolder": "kontext"
+    },
+    {
+      "id": "manifesto",
+      "name": "Manifesto",
+      "description": "The course manifesto and its earlier versions.",
+      "folder": "manifesto",
+      "earlierFolder": "manifest"
+    },
+    {
+      "id": "saved",
+      "name": "Saved items",
+      "description": "Items the pupil has saved for the course.",
+      "folder": "saved",
+      "earlierFolder": "sparat"
+    },
+    {
+      "id": "intentions",
+      "name": "Intentions",
+      "description": "The pupil’s intentions for the course.",
+      "folder": "saved/intentions",
+      "earlierFolder": "sparat/avsikt"
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "description": "The pupil’s notes for the course.",
+      "folder": "notes",
+      "earlierFolder": "anteckningar"
+    },
+    {
+      "id": "texts",
+      "name": "Own texts",
+      "description": "Texts the pupil has written for the course.",
+      "folder": "texts"
+    },
+    {
+      "id": "material",
+      "name": "Working material",
+      "description": "Material the pupil works from in the course.",
+      "folder": "material"
+    },
+    {
+      "id": "finished",
+      "name": "Finished work",
+      "description": "The pupil’s finished work for the course.",
+      "folder": "finished"
+    },
+    {
+      "id": "hand-ins",
+      "name": "Hand-ins",
+      "description": "Work the pupil keeps for submission in the course.",
+      "folder": "hand-ins"
+    },
+    {
+      "id": "journal",
+      "name": "Journal",
+      "description": "The pupil’s own journal for the course.",
+      "folder": "journal"
+    },
+    {
+      "id": "reflections",
+      "name": "Reflections",
+      "description": "The pupil’s reflections on the course and her work.",
+      "folder": "reflections"
+    }
+  ]
+}

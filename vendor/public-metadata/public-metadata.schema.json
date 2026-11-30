@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aied-edtech:public-metadata:0.1.1",
+  "title": "Public metadata for method texts 0.1.1",
+  "description": "The family public-frontmatter allow-list. Unknown fields are refused. The release process also removes the body State section.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The published text identifier; its vocabulary is defined by the service."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The published title."
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The kind of method text; no shared vocabulary is prescribed."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The published version; no version grammar is prescribed."
+    },
+    "status": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A bare status token, without whitespace.",
+      "pattern": "^[^\\u0009-\\u000D\\u001C-\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+(?![\\n]|[^\\n])"
+    },
+    "language": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A BCP 47 tag syntax pattern, including private-use and grandfathered forms; registry membership is not checked.",
+      "pattern": "^(?:(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4}|[A-Za-z]{5,8})(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*(?:-[xX](?:-[A-Za-z0-9]{1,8})+)?|[xX](?:-[A-Za-z0-9]{1,8})+|[aA][rR][tT]-[lL][oO][jJ][bB][aA][nN]|[cC][eE][lL]-[gG][aA][uU][lL][iI][sS][hH]|[eE][nN]-[gG][bB]-[oO][eE][dD]|[iI]-[aA][mM][iI]|[iI]-[bB][nN][nN]|[iI]-[dD][eE][fF][aA][uU][lL][tT]|[iI]-[eE][nN][oO][cC][hH][iI][aA][nN]|[iI]-[hH][aA][kK]|[iI]-[kK][lL][iI][nN][gG][oO][nN]|[iI]-[lL][uU][xX]|[iI]-[mM][iI][nN][gG][oO]|[iI]-[nN][aA][vV][aA][jJ][oO]|[iI]-[pP][wW][nN]|[iI]-[tT][aA][oO]|[iI]-[tT][aA][yY]|[iI]-[tT][sS][uU]|[nN][oO]-[bB][oO][kK]|[nN][oO]-[nN][yY][nN]|[sS][gG][nN]-[bB][eE]-[fF][rR]|[sS][gG][nN]-[bB][eE]-[nN][lL]|[sS][gG][nN]-[cC][hH]-[dD][eE]|[zZ][hH]-[gG][uU][oO][yY][uU]|[zZ][hH]-[hH][aA][kK][kK][aA]|[zZ][hH]-[mM][iI][nN]|[zZ][hH]-[mM][iI][nN]-[nN][aA][nN]|[zZ][hH]-[xX][iI][aA][nN][gG])(?![\\n]|[^\\n])"
+    },
+    "updated": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The update date, as YYYY-MM-DD and a real calendar date.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\n]|[^\\n])",
+      "format": "date"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A single-line summary without a line terminator.",
+      "pattern": "^[^\\u000A\\u000D\\u0085\\u2028\\u2029]*(?![\\n]|[^\\n])"
+    },
+    "parent": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The public parent identifier, where present."
+    },
+    "exits": {
+      "type": "array",
+      "description": "Public ids only; the release process checks membership. Empty arrays and repeated ids are allowed.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A public id."
+      }
+    },
+    "situation": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The situation in which the method text applies."
+    },
+    "not_when": {
+      "type": "string",
+      "minLength": 1,
+      "description": "When the method text does not apply."
+    },
+    "references": {
+      "type": "array",
+      "description": "Published sources only; the release process checks publication. No reference format or uniqueness rule is prescribed.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A published source."
+      }
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The owner's name, supplied outside this repository at release time; examples are fabricated."
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "kind",
+    "version",
+    "status",
+    "language",
+    "updated",
+    "summary",
+    "author"
+  ]
+}

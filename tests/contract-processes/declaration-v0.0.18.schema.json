@@ -1,0 +1,808 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://practice-support.example.invalid/nova-ps-extension/declaration-v0.0.18.schema.json",
+  "title": "nova-ps-extension 0.0.18 structural declaration schema",
+  "description": "Structural fields only; relationship, authority, scope membership, text-language coverage and behavioural evidence require separate predicates. Tool inputSchema is unrestricted JSON Schema data. No portable page grammar.",
+  "$ref": "#/$defs/describe",
+  "$defs": {
+    "text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "textInventory": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/textInventory"
+          }
+        ]
+      }
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "read",
+            "lookup",
+            "replay",
+            "operation"
+          ]
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inputSchema": {
+          "type": "object"
+        },
+        "args": {
+          "type": "object"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "operationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effectClass": {
+          "enum": [
+            "recorded-read",
+            "change"
+          ]
+        },
+        "operationIdField": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "label",
+        "tool",
+        "inputSchema"
+      ],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "effectClass"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "operation"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "lookup",
+                  "replay"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "operationId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "operationIdField"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "operation"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "link": {
+      "type": "object",
+      "properties": {
+        "rel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "rel",
+        "ref"
+      ],
+      "additionalProperties": true
+    },
+    "scopeIdentity": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "additionalProperties": true
+    },
+    "mappedOperation": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "name",
+        "tool"
+      ],
+      "additionalProperties": true,
+      "not": {
+        "required": [
+          "kind"
+        ]
+      }
+    },
+    "location": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "course",
+            "lesson",
+            "exam",
+            "file",
+            "folder"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": true
+    },
+    "open": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "nova": {
+          "type": "string",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@]+(?:[/?#]|$)"
+        },
+        "obsidian": {
+          "type": "string",
+          "pattern": "^obsidian:"
+        }
+      },
+      "additionalProperties": false
+    },
+    "card": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "$ref": "#/$defs/text"
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        },
+        "open": {
+          "$ref": "#/$defs/open"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": true
+    },
+    "navigationItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "scopeRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "componentId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "scopeRef"
+      ],
+      "additionalProperties": true
+    },
+    "navigation": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/navigationItem"
+          }
+        },
+        "order": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "order"
+      ],
+      "additionalProperties": true
+    },
+    "catalogue": {
+      "type": "object",
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "complete",
+        "nextCursor"
+      ],
+      "additionalProperties": true
+    },
+    "guideEntry": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "$ref": "#/$defs/text"
+        },
+        "actionName": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": true
+    },
+    "table": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "required": [
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": true
+    },
+    "componentRead": {
+      "type": "object",
+      "properties": {
+        "componentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scopeRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "itemRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content": {},
+        "revision": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "componentId",
+        "scopeRef",
+        "format",
+        "content",
+        "revision"
+      ],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "format": {
+                "const": "table"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "content": {
+                "$ref": "#/$defs/table"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parentRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "listing": {
+          "type": "object",
+          "properties": {
+            "order": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/text"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "order"
+          ],
+          "additionalProperties": true
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "$ref": "#/$defs/mappedOperation"
+              },
+              {
+                "$ref": "#/$defs/action"
+              }
+            ]
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/link"
+          }
+        },
+        "defaultFolderRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "writeLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "createNames": {
+          "enum": [
+            "exact",
+            "derived"
+          ]
+        },
+        "lineEndings": {
+          "enum": [
+            "as-sent",
+            "lf",
+            "preserve"
+          ]
+        },
+        "addLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 52428800
+        }
+      },
+      "required": [
+        "ref",
+        "kind"
+      ],
+      "additionalProperties": true
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "scope": {
+          "$ref": "#/$defs/scopeIdentity"
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "$ref": "#/$defs/mappedOperation"
+              },
+              {
+                "$ref": "#/$defs/action"
+              }
+            ]
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "state": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stateLabel": {
+          "$ref": "#/$defs/text"
+        },
+        "emptyText": {
+          "$ref": "#/$defs/text"
+        },
+        "presentation": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "listing": {
+          "type": "object",
+          "properties": {
+            "order": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/text"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "order"
+          ],
+          "additionalProperties": true
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/link"
+          }
+        },
+        "writeLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "createNames": {
+          "enum": [
+            "exact",
+            "derived"
+          ]
+        },
+        "lineEndings": {
+          "enum": [
+            "as-sent",
+            "lf",
+            "preserve"
+          ]
+        },
+        "addLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 52428800
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "scope",
+        "operations",
+        "state",
+        "stateLabel",
+        "presentation"
+      ],
+      "additionalProperties": true
+    },
+    "describe": {
+      "type": "object",
+      "properties": {
+        "declareAmendment": {
+          "const": "0.0.18"
+        },
+        "serviceMode": {
+          "enum": [
+            "ordinary",
+            "developer",
+            "experimental"
+          ]
+        },
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "serviceName": {
+          "$ref": "#/$defs/text"
+        },
+        "language": {
+          "type": "string",
+          "minLength": 1
+        },
+        "personLanguage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "personTexts": {
+          "$ref": "#/$defs/textInventory"
+        },
+        "route": {
+          "enum": [
+            "teacher",
+            "ai"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "local",
+            "box"
+          ]
+        },
+        "recordedMode": {
+          "enum": [
+            "local",
+            "box",
+            null
+          ]
+        },
+        "gate": {
+          "type": "object",
+          "properties": {
+            "running": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "running"
+          ],
+          "additionalProperties": true
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scope"
+          }
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        },
+        "navigation": {
+          "$ref": "#/$defs/navigation"
+        },
+        "catalogue": {
+          "$ref": "#/$defs/catalogue"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        },
+        "dataLocationText": {
+          "$ref": "#/$defs/text"
+        },
+        "authenticationText": {
+          "$ref": "#/$defs/text"
+        },
+        "summary": {
+          "$ref": "#/$defs/text"
+        },
+        "nextOccasion": {
+          "$ref": "#/$defs/card"
+        },
+        "currentActivity": {
+          "$ref": "#/$defs/card"
+        },
+        "writeLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "createNames": {
+          "enum": [
+            "exact",
+            "derived"
+          ]
+        },
+        "lineEndings": {
+          "enum": [
+            "as-sent",
+            "lf",
+            "preserve"
+          ]
+        },
+        "addLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 52428800
+        }
+      },
+      "required": [
+        "declareAmendment",
+        "serviceMode",
+        "service",
+        "serviceName",
+        "language",
+        "personTexts",
+        "route",
+        "gate",
+        "scopes",
+        "components",
+        "navigation",
+        "catalogue",
+        "description",
+        "dataLocationText",
+        "authenticationText",
+        "summary"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

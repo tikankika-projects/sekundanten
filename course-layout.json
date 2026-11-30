@@ -1,0 +1,230 @@
+{
+  "layout": "2",
+  "folders": [
+    "method",
+    "context",
+    "manifesto",
+    "manifesto/earlier",
+    "saved",
+    "saved/intentions",
+    "notes",
+    "texts",
+    "material",
+    "finished",
+    "hand-ins",
+    "journal",
+    "reflections",
+    "_system",
+    "_system/logs",
+    "method/becoming",
+    "method/capacities/omdome",
+    "method/capacities",
+    "method/capacities/self-regulated-learning",
+    "method/processes/remembering",
+    "method/processes",
+    "method/technical",
+    "method/components"
+  ],
+  "reserved": [
+    "_system",
+    "method",
+    "context",
+    "manifesto"
+  ],
+  "earlier": [
+    {
+      "layout": "1",
+      "folders": [
+        "metod",
+        "kontext",
+        "manifest",
+        "manifest/tidigare",
+        "sparat",
+        "sparat/avsikt",
+        "anteckningar",
+        "_system",
+        "_system/logs"
+      ],
+      "reserved": [
+        "_system",
+        "metod",
+        "kontext",
+        "manifest"
+      ]
+    }
+  ],
+  "copies": [
+    {
+      "template": "mallar/foundation.md",
+      "path": "method/foundation.md"
+    },
+    {
+      "template": "mallar/entry.md",
+      "path": "method/entry.md"
+    },
+    {
+      "template": "mallar/appropriation.md",
+      "path": "method/appropriation.md"
+    },
+    {
+      "template": "mallar/making-sense.md",
+      "path": "method/making-sense.md"
+    },
+    {
+      "template": "mallar/connecting.md",
+      "path": "method/connecting.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/developing-orientation.md",
+      "path": "method/developing-orientation.md"
+    },
+    {
+      "template": "mallar/surveying.md",
+      "path": "method/surveying.md"
+    },
+    {
+      "template": "mallar/setting-direction.md",
+      "path": "method/setting-direction.md"
+    },
+    {
+      "template": "mallar/re-orienting.md",
+      "path": "method/re-orienting.md"
+    },
+    {
+      "template": "mallar/finding-relevance.md",
+      "path": "method/finding-relevance.md"
+    },
+    {
+      "template": "mallar/becoming/becoming.md",
+      "path": "method/becoming/becoming.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/capacities/omdome/evaluative-judgement.md",
+      "path": "method/capacities/omdome/evaluative-judgement.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/capacities/omdome/judging-claims.md",
+      "path": "method/capacities/omdome/judging-claims.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/capacities/omdome/omdome.md",
+      "path": "method/capacities/omdome/omdome.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/capacities/self-regulated-learning/adjusting.md",
+      "path": "method/capacities/self-regulated-learning/adjusting.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/capacities/self-regulated-learning/monitoring.md",
+      "path": "method/capacities/self-regulated-learning/monitoring.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/capacities/self-regulated-learning/planning.md",
+      "path": "method/capacities/self-regulated-learning/planning.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/capacities/self-regulated-learning/self-regulated-learning.md",
+      "path": "method/capacities/self-regulated-learning/self-regulated-learning.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/processes/remembering/remembering.md",
+      "path": "method/processes/remembering/remembering.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/processes/remembering/retrieving.md",
+      "path": "method/processes/remembering/retrieving.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/processes/remembering/returning.md",
+      "path": "method/processes/remembering/returning.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/processes/remembering/selecting.md",
+      "path": "method/processes/remembering/selecting.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/technical/setting-the-context.md",
+      "path": "method/technical/setting-the-context.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/adjust-way-of-working.md",
+      "path": "method/components/adjust-way-of-working.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/establish-course-context.md",
+      "path": "method/components/establish-course-context.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/examine-a-claim.md",
+      "path": "method/components/examine-a-claim.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/examine-a-connection.md",
+      "path": "method/components/examine-a-connection.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/examine-earlier-work.md",
+      "path": "method/components/examine-earlier-work.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/find-what-it-is-worth.md",
+      "path": "method/components/find-what-it-is-worth.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/making-content-intelligible.md",
+      "path": "method/components/making-content-intelligible.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/recall-attempt.md",
+      "path": "method/components/recall-attempt.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/return-to-practice.md",
+      "path": "method/components/return-to-practice.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/reviewing-and-reworking-text.md",
+      "path": "method/components/reviewing-and-reworking-text.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/say-what-she-wants.md",
+      "path": "method/components/say-what-she-wants.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/select-to-practise.md",
+      "path": "method/components/select-to-practise.md",
+      "optional": true
+    },
+    {
+      "template": "mallar/components/take-up-or-resume.md",
+      "path": "method/components/take-up-or-resume.md",
+      "optional": true
+    }
+  ],
+  "record": "_system/kurs.json"
+}

@@ -1,0 +1,35 @@
+{
+  "name": "sekundanten",
+  "version": "0.0.31",
+  "private": true,
+  "type": "module",
+  "description": "Local MCP method delivery for Sekundanten",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "bin": {
+    "sekundanten": "dist/index.js"
+  },
+  "scripts": {
+    "package": "node scripts/package.mjs",
+    "build": "tsc -p tsconfig.json && node tools/build-id.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node tools/run-tests.mjs",
+    "check": "npm run typecheck && npm test && npm run test:basis",
+    "start": "node dist/index.js",
+    "demo": "npm run build && node tools/demo.mjs",
+    "bundle:check": "node tools/check-bundle.mjs",
+    "test:basis": "node --test --test-name-pattern=\"^node: \" vendor/init-basis/test/basis.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2",
+    "@types/node": "26.4.0",
+    "ajv": "8.20.0",
+    "typescript": "7.0.2"
+  }
+}

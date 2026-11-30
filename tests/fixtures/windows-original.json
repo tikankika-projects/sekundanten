@@ -1,0 +1,6 @@
+{
+  "own-work-store.ts": "function fileBase(title: string) {\n  const base = title.normalize('NFKD').replace(/\\p{M}/gu, '').replace(/[^A-Za-z0-9 _-]/g, ' ').replace(/ +/g, ' ').trim().slice(0, 100).trim();\n  return base || 'Utan titel';\n}\n",
+  "material-add.ts": "        const base = request.name.slice(0, request.name.length - extname(request.name).length).normalize('NFKD').replace(/\\p{M}/gu, '').replace(/[^A-Za-z0-9 _-]/g, ' ').replace(/ +/g, ' ').trim().slice(0, 100).trim().replace(/^_+/, '') || 'Material';\n",
+  "workspace.ts": "  if (!stat.isDirectory() || stat.isSymbolicLink() || onDisk.normalize(\"NFC\") !== path.normalize(\"NFC\"))\n",
+  "workspace-read.ts": "const sameFile = (left: Stats, right: Stats) => sameIdentity(left, right) && left.size === right.size && left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;\n"
+}

@@ -1,0 +1,4 @@
+---
+kind: manifest
+created: {{date}}
+---

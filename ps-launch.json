@@ -1,0 +1,505 @@
+{
+  "schemaVersion": 2,
+  "service": "sek",
+  "describeTool": "describe_workspace_sek",
+  "stateDirectory": "sekundanten",
+  "stateEnv": "SEKUNDANTEN_STATE_DIR",
+  "diagnostics": {
+    "argument": "{logDir}",
+    "sharing": "per-process"
+  },
+  "placements": {
+    "local-macos": {
+      "mode": "local",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "client",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--writer-lock",
+            "node-only",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "none"
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--writer-lock",
+            "node-only",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
+    },
+    "local-windows": {
+      "mode": "local",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "client",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--writer-lock",
+            "node-only",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "none"
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--writer-lock",
+            "node-only",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
+    },
+    "local": {
+      "mode": "local",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        },
+        {
+          "program": "python",
+          "version": "3"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "client",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "none"
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
+    },
+    "box": {
+      "mode": "box",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "box",
+            "--route",
+            "client",
+            "--connection-mode",
+            "bridged",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "box",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "bridged",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
+    },
+    "local-macos-developer": {
+      "mode": "local",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "client",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--writer-lock",
+            "node-only",
+            "--developer-mode",
+            "true"
+          ],
+          "credential": {
+            "mode": "none"
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--writer-lock",
+            "node-only",
+            "--developer-mode",
+            "true"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
+    },
+    "local-windows-developer": {
+      "mode": "local",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "client",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--writer-lock",
+            "node-only",
+            "--developer-mode",
+            "true"
+          ],
+          "credential": {
+            "mode": "none"
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--writer-lock",
+            "node-only",
+            "--developer-mode",
+            "true"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
+    },
+    "local-developer": {
+      "mode": "local",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        },
+        {
+          "program": "python",
+          "version": "3"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "client",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "true"
+          ],
+          "credential": {
+            "mode": "none"
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "true"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
+    },
+    "box-developer": {
+      "mode": "box",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "box",
+            "--route",
+            "client",
+            "--connection-mode",
+            "bridged",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "true"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "box",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "bridged",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "true"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
+    }
+  }
+}

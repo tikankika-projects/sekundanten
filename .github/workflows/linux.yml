@@ -1,0 +1,36 @@
+name: Linux
+on:
+  workflow_dispatch:
+    inputs:
+      tests: {description: Space-separated test files; empty runs the full suite, type: string, required: false, default: ''}
+  pull_request: {branches: [main]}
+  push: {branches: [main]}
+permissions: {contents: read}
+jobs:
+  linux:
+    name: Linux / Node 24.x
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: '24.x', cache: npm}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Run selected tests or the full check
+        shell: bash
+        env: {SEK_TEST_FILES: '${{ inputs.tests }}'}
+        run: |
+          if [[ "$SEK_TEST_FILES" =~ ^[[:space:]]*$ ]]; then
+            npm run check
+          else
+            read -r -a testFiles <<< "$(printf '%s' "$SEK_TEST_FILES" | tr '[:space:]' ' ')"
+            for file in "${testFiles[@]}"; do
+              if [[ ! "$file" =~ ^tests/[A-Za-z0-9][A-Za-z0-9._-]*\.test\.mjs$ || ! -f "$file" ]]; then
+                echo 'Choose existing test files below tests.' >&2
+                exit 1
+              fi
+            done
+            node --test --test-timeout=120000 "${testFiles[@]}"
+          fi

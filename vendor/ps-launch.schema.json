@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ps-launch.schema.json",
+  "title": "ps-launch.json, schema version 1",
+  "description": "How a host launches a service. The file sits at the service's package root and holds argument templates only, never a secret or a personal path. A host refuses to launch when the file is absent, its schemaVersion is unknown, a program, route or credential mode is unknown, or an argument holds an unknown placeholder; it never infers a launch mode from a version number and never adds an argument of its own. A host's evaluator of this schema refuses a keyword it does not know.",
+  "type": "object",
+  "required": ["schemaVersion", "service", "program", "routes", "stateEnv"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "service": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "The service id, as the service's describe reply gives it."
+    },
+    "program": {
+      "enum": ["node", "python"],
+      "description": "The runtime the host starts. The host finds the runtime itself and starts the process with the package root as its working folder."
+    },
+    "routes": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "local": { "$ref": "#/$defs/route" },
+        "box": { "$ref": "#/$defs/route" },
+        "box-teacher": { "$ref": "#/$defs/fileRoute" }
+      }
+    },
+    "stateEnv": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "description": "The environment variable that names the service's state folder."
+    }
+  },
+  "$defs": {
+    "route": {
+      "type": "object",
+      "required": ["args", "credential"],
+      "additionalProperties": false,
+      "properties": {
+        "args": { "$ref": "#/$defs/args" },
+        "credential": { "$ref": "#/$defs/credential" }
+      }
+    },
+    "fileRoute": {
+      "description": "A route that always names a credential file.",
+      "type": "object",
+      "required": ["args", "credential"],
+      "additionalProperties": false,
+      "properties": {
+        "args": { "$ref": "#/$defs/args" },
+        "credential": { "$ref": "#/$defs/fileCredential" }
+      }
+    },
+    "args": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/argument" },
+      "description": "The whole argument list after the program, entry included: a path relative to the package root, or -m and a module. The host adds nothing."
+    },
+    "argument": {
+      "description": "Either plain text with no braces that does not start as an absolute or home path (a slash, a tilde, a backslash, or a drive letter and colon), or exactly one whole placeholder from the closed set. There is no partial substitution.",
+      "anyOf": [
+        { "type": "string", "pattern": "^(?![/~\\\\]|[A-Za-z]:)[^{}]*$" },
+        { "enum": ["{workspace}", "{clientLabel}"] }
+      ]
+    },
+    "credential": {
+      "anyOf": [
+        { "$ref": "#/$defs/noCredential" },
+        { "$ref": "#/$defs/fileCredential" }
+      ]
+    },
+    "noCredential": {
+      "type": "object",
+      "required": ["mode"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "const": "none" }
+      }
+    },
+    "fileCredential": {
+      "type": "object",
+      "required": ["mode", "env", "minBytes"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "const": "file" },
+        "env": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "The environment variable that names the credential file."
+        },
+        "minBytes": {
+          "type": "integer",
+          "minimum": 32,
+          "description": "The least length of the credential file in bytes, not counting one trailing newline. A service measures only this length; making the bytes from a cryptographically secure random source is the duty of whoever creates the file."
+        }
+      }
+    }
+  }
+}

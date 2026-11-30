@@ -1,0 +1,65 @@
+{
+  "source": {
+    "version": "0.0.10",
+    "commit": "fd656b2",
+    "note": "Fabricated records and files written by the unchanged 0.0.10 build; installed template files are supplied by the test scaffold. No diagnostic or event logs are retained. Legacy sek block-marker bytes are intentionally retained for older-format refusal coverage; current ps fixtures use byte lengths and no markers.",
+    "build": "2ac4bbe8753158e80fccda83589635f75a3efcccab141eff46a9f25c056e419b"
+  },
+  "workspace": "workspace:6bb28756-bb8f-4d8f-b910-d570d36f5346",
+  "request": {
+    "operationId": "10000000-0000-4000-8000-000000000001",
+    "title": "Fabricated earlier work",
+    "text": "Fabricated earlier passage.\n"
+  },
+  "created": {
+    "state": "confirmed",
+    "target": {
+      "serviceId": "sekundanten",
+      "workspaceId": "6bb28756-bb8f-4d8f-b910-d570d36f5346",
+      "objectId": "69d4f72b-4e50-4453-a66e-c37ee6a57fa6"
+    },
+    "revision": "2aad58929b58d778b23b51907a8b2f8abde29f1ad7ead17d61c11ce855e18ca8",
+    "name": "Fabricated earlier work.md",
+    "folder": "Eget material"
+  },
+  "imported": {
+    "operationId": "10000000-0000-4000-8000-000000000002",
+    "under": "sek-entry:T3NvcnRlcmF0",
+    "name": "Earlier.txt",
+    "mediaType": "text/plain",
+    "content": "RmFicmljYXRlZCBlYXJsaWVyIGltcG9ydC4="
+  },
+  "added": {
+    "contractVersion": "0.0.8",
+    "instance": "fabricated-010",
+    "workspace": "workspace:6bb28756-bb8f-4d8f-b910-d570d36f5346",
+    "ok": true,
+    "receipt": {
+      "operationId": "10000000-0000-4000-8000-000000000002",
+      "requestDigest": "4d69e431e96ff6297cb20205c6bde2a92f4e4cacfda8f7e971ae94145f9f40f9",
+      "outcome": "confirmed",
+      "code": null,
+      "reason": null,
+      "currentRevision": null,
+      "beforeRevision": null,
+      "revision": "3d0a42cfed8aae541a8c3b1aa46ae12c909d0fcb9bab39d801014346b7278af8",
+      "ref": "sek-entry:T3NvcnRlcmF0L0VhcmxpZXIudHh0",
+      "name": "Earlier.txt",
+      "at": "2026-11-02T00:00:00.000Z",
+      "actor": "learner",
+      "instance": "fabricated-010",
+      "workspace": "workspace:6bb28756-bb8f-4d8f-b910-d570d36f5346",
+      "scan": "unscanned"
+    },
+    "message": "Grindvakten är inte igång. Filer genomsöks inte efter personuppgifter innan de läggs in."
+  },
+  "files": {
+    ".sekundanten.json": "{\"format\":\"init-workspace-basis-1\",\"service\":\"sek\",\"version\":\"0.0.10\",\"extension\":\"0.0.8\",\"mode\":\"local\",\"workspace\":\"workspace:6bb28756-bb8f-4d8f-b910-d570d36f5346\",\"createdAt\":\"2026-11-02T14:38:35.965Z\",\"layout\":{\"folders\":[\"kurser\",\"mallar\",\"min-riktning\",\"portfolio\",\"Eget material\",\"Osorterat\"],\"files\":[{\"path\":\"mallar/foundation.md\",\"sha256\":\"184eaf07b73e57051cecfd3526f2943bdb443c2327da040bea678c81362753b4\"},{\"path\":\"mallar/entry.md\",\"sha256\":\"2074220967ab7715301d0b1ebbd874d15923678514bd4e9096291c3ee8ed82ae\"},{\"path\":\"mallar/appropriation.md\",\"sha256\":\"f2f20bea483dcfc1d78f3b77b01662a94e819234391c0020bcc6f309c6737322\"},{\"path\":\"mallar/making-sense.md\",\"sha256\":\"548c5d98935965bacb59630a41f9b9143007de96253c70d559c8b94d7d3879e8\"},{\"path\":\"mallar/developing-orientation.md\",\"sha256\":\"9d5f6e0ef4a98f3a8c1dd5662024a869c6610dc3ce7b93a6038da21b11519e24\"},{\"path\":\"mallar/surveying.md\",\"sha256\":\"64caa591d5d74286cdf8e69458be9ef1e4e0b10ee162df2276a08786c80c392c\"},{\"path\":\"mallar/setting-direction.md\",\"sha256\":\"ff205c6796918979ea1a0bb14a84daa8bd4ba24afb4aa1efabf2806db5a1eabf\"},{\"path\":\"mallar/re-orienting.md\",\"sha256\":\"eab587f8c2306146eee3e4c9ab1104899937c1f8a0dc312c61ec0540328761a6\"},{\"path\":\"mallar/finding-relevance.md\",\"sha256\":\"46080f1959bc827eafbf4ad098e32d9b5e260f55825e6b52c3da03aba1cfdd51\"},{\"path\":\"mallar/kontext.md\",\"sha256\":\"8ad78d48bdaa61e39dfe4963f671315c5d3f6cae6411afdac500f5a2fcceb3af\"},{\"path\":\"mallar/manifest.md\",\"sha256\":\"664d71eb772ebf035eb92dafdf30427b470253970f66c2f4b1606621bc6b7523\"}],\"scopes\":[{\"ref\":\"scope:workspace\",\"kind\":\"workspace\"}],\"components\":[{\"id\":\"courses\",\"label\":\"Kurser\",\"kind\":\"courses\",\"folder\":\"kurser\",\"scope\":{\"ref\":\"scope:workspace\",\"kind\":\"workspace\"},\"presentation\":[\"tree\"],\"operations\":[],\"state\":\"unknown\"},{\"id\":\"templates\",\"label\":\"Mallar\",\"kind\":\"templates\",\"folder\":\"mallar\",\"scope\":{\"ref\":\"scope:workspace\",\"kind\":\"workspace\"},\"presentation\":[\"tree\"],\"operations\":[],\"state\":\"unknown\"},{\"id\":\"portfolio\",\"label\":\"Portfolio\",\"kind\":\"portfolio\",\"folder\":\"portfolio\",\"scope\":{\"ref\":\"scope:workspace\",\"kind\":\"workspace\"},\"presentation\":[\"tree\"],\"operations\":[],\"state\":\"unknown\"},{\"id\":\"own\",\"label\":\"Eget material\",\"kind\":\"own\",\"folder\":\"Eget material\",\"scope\":{\"ref\":\"scope:workspace\",\"kind\":\"workspace\"},\"presentation\":[\"tree\"],\"operations\":[],\"state\":\"unknown\"}]}}\n",
+    ".init-workspace-reservation.json": "{\"format\":\"init-workspace-basis-1\",\"service\":\"sek\",\"version\":\"0.0.10\",\"extension\":\"0.0.8\",\"mode\":\"local\",\"workspace\":\"workspace:6bb28756-bb8f-4d8f-b910-d570d36f5346\",\"createdAt\":\"2026-11-02T14:38:35.965Z\"}\n",
+    "Eget material/Fabricated earlier work.md": "---\ntitle: Fabricated earlier work\nsek:\n  format: 1\n  document_id: 69d4f72b-4e50-4453-a66e-c37ee6a57fa6\n  last_operation_id: 10000000-0000-4000-8000-000000000001\n  blocks:\n    - id: 63464761-b887-4166-abf7-a09ec4500c2b\n      content_sha256: ccbf1ee8edd9be34c5413f683bdfc03f25d225e8b0b10b0b7c33b12a91e0cc64\n      origin: unknown\n      basis: own_work_create\n      source_refs: []\n---\n\n<!-- sek:block:63464761-b887-4166-abf7-a09ec4500c2b:start -->\nFabricated earlier passage.\n<!-- sek:block:63464761-b887-4166-abf7-a09ec4500c2b:end -->\n",
+    "Osorterat/Earlier.txt": "Fabricated earlier import.",
+    "_system/own-work/journal/workspace.lock": "",
+    "_system/own-work/created/10000000-0000-4000-8000-000000000001.json": "{\"actor\":\"learner\",\"format\":2,\"operationId\":\"10000000-0000-4000-8000-000000000001\",\"requestDigest\":\"3c80461ebe05447a75fab58d9d693a66d41e705519ee8de45bea5aa765abf108\",\"revision\":\"2aad58929b58d778b23b51907a8b2f8abde29f1ad7ead17d61c11ce855e18ca8\",\"state\":\"confirmed\",\"target\":{\"objectId\":\"69d4f72b-4e50-4453-a66e-c37ee6a57fa6\",\"serviceId\":\"sekundanten\",\"workspaceId\":\"6bb28756-bb8f-4d8f-b910-d570d36f5346\"}}",
+    "_system/own-work/material/10000000-0000-4000-8000-000000000002.json": "{\"authority\":\"local:learner:ai\",\"expires\":1794182400000,\"format\":2,\"operationId\":\"10000000-0000-4000-8000-000000000002\",\"plan\":{\"mediaType\":\"text/plain\",\"name\":\"Earlier.txt\",\"origin\":\"unknown\",\"ref\":\"sek-entry:T3NvcnRlcmF0L0VhcmxpZXIudHh0\",\"revision\":\"3d0a42cfed8aae541a8c3b1aa46ae12c909d0fcb9bab39d801014346b7278af8\",\"scan\":\"unscanned\"},\"receipt\":{\"actor\":\"learner\",\"at\":\"2026-11-02T00:00:00.000Z\",\"beforeRevision\":null,\"code\":null,\"currentRevision\":null,\"instance\":\"fabricated-010\",\"name\":\"Earlier.txt\",\"operationId\":\"10000000-0000-4000-8000-000000000002\",\"outcome\":\"confirmed\",\"reason\":null,\"ref\":\"sek-entry:T3NvcnRlcmF0L0VhcmxpZXIudHh0\",\"requestDigest\":\"4d69e431e96ff6297cb20205c6bde2a92f4e4cacfda8f7e971ae94145f9f40f9\",\"revision\":\"3d0a42cfed8aae541a8c3b1aa46ae12c909d0fcb9bab39d801014346b7278af8\",\"scan\":\"unscanned\",\"workspace\":\"workspace:6bb28756-bb8f-4d8f-b910-d570d36f5346\"},\"requestDigest\":\"4d69e431e96ff6297cb20205c6bde2a92f4e4cacfda8f7e971ae94145f9f40f9\",\"under\":\"sek-entry:T3NvcnRlcmF0\",\"workspace\":\"workspace:6bb28756-bb8f-4d8f-b910-d570d36f5346\"}"
+  }
+}

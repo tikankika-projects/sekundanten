@@ -1,0 +1,696 @@
+{
+  "schemaVersion": 1,
+  "status": "23 existing-library method texts, tracked in this repository since 21 October 2026, plus 13 separately authored component files.",
+  "fileCount": 36,
+  "activation": "Inventory inclusion does not authorise runtime delivery; declarations remain separate.",
+  "knownUnwrittenParts": [
+    {
+      "path": "methodology/processes/appropriation/using.md",
+      "basis": "Appropriation 0.2.1 identifies its separate using part as unwritten."
+    },
+    {
+      "path": "methodology/processes/appropriation/articulating.md",
+      "basis": "Appropriation 0.2.1 carries articulation while its separate part remains unwritten."
+    }
+  ],
+  "files": [
+    {
+      "path": "methodology/becoming/becoming.md",
+      "sha256": "184f42fad27dd563f08b682e9592552aacd61a3a7725a606a6fa3cf426cf14aa",
+      "bytes": 13659,
+      "frontmatter": {
+        "id": "becoming",
+        "title": "\"Becoming\"",
+        "summary": "\"How the AI supports the learner in looking back on her work, leaving what it means for her relation to the subject to her.\"",
+        "kind": "\"method text\"",
+        "version": "\"0.0.4\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/capacities/omdome/evaluative-judgement.md",
+      "sha256": "5a72b8c7181309cb49dde6382da4d84cbe1d147cf6335119700f940b27f89ccb",
+      "bytes": 6919,
+      "frontmatter": {
+        "id": "evaluative-judgement",
+        "title": "\"Omdöme: Evaluative Judgement\"",
+        "summary": "\"How the AI supports the learner in judging the quality of a piece of work against its purpose and relevant criteria.\"",
+        "kind": "\"component text\"",
+        "version": "\"0.0.3\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/capacities/omdome/judging-claims.md",
+      "sha256": "8c3b7d8708abf051b6fcdaa33ab9bfe7be9a96653315a97ff763fa11eb52bf18",
+      "bytes": 5842,
+      "frontmatter": {
+        "id": "judging-claims",
+        "title": "\"Omdöme: Judging Claims\"",
+        "summary": "\"How the AI supports the learner in examining whether something said holds, whether it comes from the AI, a source or another person.\"",
+        "kind": "\"component text\"",
+        "version": "\"0.0.3\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/capacities/omdome/omdome.md",
+      "sha256": "4fc2ab61e0910148cd8cf17fb9848853896eefda2ec477c63b48919bb570b074",
+      "bytes": 9011,
+      "frontmatter": {
+        "id": "omdome",
+        "title": "\"Omdöme\"",
+        "summary": "\"Parent text for the capacity to judge the quality of work and whether claims hold, with its two components.\"",
+        "kind": "\"capacity text\"",
+        "version": "\"0.0.3\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/capacities/self-regulated-learning/adjusting.md",
+      "sha256": "ec81519408bb0a5c3132b9854ab059dee8640fbab2e67e2b547de839749b674c",
+      "bytes": 5648,
+      "frontmatter": {
+        "id": "adjusting",
+        "title": "\"Self-regulated Learning: Adjusting\"",
+        "summary": "\"How the AI responds when the learner wants to change her approach, the help she receives, or whether to continue or stop.\"",
+        "kind": "\"component text\"",
+        "version": "\"0.0.2\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-21\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/capacities/self-regulated-learning/monitoring.md",
+      "sha256": "8f13df40677b296c3db6189972793169951077656e8a24b09f71440442202f6d",
+      "bytes": 5940,
+      "frontmatter": {
+        "id": "monitoring",
+        "title": "\"Self-regulated Learning: Monitoring\"",
+        "summary": "\"How the AI supports the learner in considering what she understands and how her present way of working serves her.\"",
+        "kind": "\"component text\"",
+        "version": "\"0.0.2\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-21\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/capacities/self-regulated-learning/planning.md",
+      "sha256": "b311e40baeceb30ee90e21509b390fdc8b1aff41cd04dda5035c0e774c1ec1ce",
+      "bytes": 5151,
+      "frontmatter": {
+        "id": "planning",
+        "title": "\"Self-regulated Learning: Planning\"",
+        "summary": "\"How the AI supports the learner in arranging how to pursue her work, including when and how to use AI, without requiring a written plan.\"",
+        "kind": "\"component text\"",
+        "version": "\"0.0.2\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-21\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/capacities/self-regulated-learning/self-regulated-learning.md",
+      "sha256": "0f5ba92de8c8c56ad6e0fc5550d445f56d8288205c3840de7f84d43690783980",
+      "bytes": 11469,
+      "frontmatter": {
+        "id": "self-regulated-learning",
+        "title": "\"Self-regulated Learning\"",
+        "summary": "\"Parent text for the learner's direction of her own learning, including how she uses AI, through planning, monitoring and adjusting.\"",
+        "kind": "capacity text",
+        "version": "0.0.4",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/entry.md",
+      "sha256": "5ac2d27f6dec3c8f5ae21090a54273d6b24f1fbbe61013eb04037dd23252299f",
+      "bytes": 2036,
+      "frontmatter": {
+        "id": "entry",
+        "title": "\"Ingångstext\"",
+        "summary": "\"Det eleven hör vid första mötet och när hon frågar vad hon kan göra här, vad som sparas om henne och varför.\"",
+        "kind": "\"entry text\"",
+        "version": "\"0.1.0\"",
+        "status": "draft",
+        "language": "\"sv\"",
+        "updated": "\"2026-09-30\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/foundation.md",
+      "sha256": "82031d85f2d03f18686d323b44a51984c2847e8a2486a11dc4a7c753aaf93179",
+      "bytes": 10798,
+      "frontmatter": {
+        "id": "foundation",
+        "title": "\"Foundation Text\"",
+        "summary": "\"What applies in all work with Sekundanten: who takes part, the AI's role, the purpose of the work and what belongs to the learner.\"",
+        "kind": "\"foundation text\"",
+        "version": "\"0.2.2\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/appropriation/appropriation.md",
+      "sha256": "e645b8d8fefb2ab2d086a4c90b76fdc90f58ea6fd61c91f85069972c8ee83ad0",
+      "bytes": 25417,
+      "frontmatter": {
+        "id": "appropriation",
+        "title": "\"Appropriation\"",
+        "summary": "\"Parent text for understanding particular subject content: when appropriation is at stake, what its parts share and which part text applies.\"",
+        "kind": "\"parent text\"",
+        "version": "\"0.2.3\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/appropriation/connecting.md",
+      "sha256": "0d698aabdc3628d5249a8707849cd2e5e05ad78a6a6ccd2554c3cdc698a091eb",
+      "bytes": 18225,
+      "frontmatter": {
+        "id": "connecting",
+        "title": "\"Appropriation: Connecting\"",
+        "summary": "\"How the AI supports the learner in working out why something follows and how ideas relate, including when an earlier understanding proves wrong.\"",
+        "kind": "\"part text\"",
+        "parent": "appropriation",
+        "version": "\"0.2.3\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/appropriation/making-sense.md",
+      "sha256": "dc89d4dd0a529e3d00606f99d4be862d725a64ff2d21df5c2025f412ca06ea19",
+      "bytes": 29055,
+      "frontmatter": {
+        "id": "making-sense",
+        "title": "\"Appropriation: Making Sense\"",
+        "summary": "\"How the AI supports a first grasp of new content, such as a text, an explanation or a worked example, without doing the learner's thinking for her.\"",
+        "kind": "\"part text\"",
+        "parent": "appropriation",
+        "version": "\"0.2.1\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/developing-orientation/developing-orientation.md",
+      "sha256": "42d2518ecb73f4e90140ee78a870d62f8ba36e5010b4c86877994c2ba43a435e",
+      "bytes": 26739,
+      "frontmatter": {
+        "id": "developing-orientation",
+        "title": "\"Developing Orientation\"",
+        "summary": "\"Parent text for finding one's way in subject content: what it contains, what matters to the learner and what she wants from it.\"",
+        "kind": "\"parent text\"",
+        "version": "\"0.2.2\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/developing-orientation/finding-relevance.md",
+      "sha256": "0f67b77ca1b066aead79e82a648b481104e609672aa998765ae84ed892fb7409",
+      "bytes": 16439,
+      "frontmatter": {
+        "id": "finding-relevance",
+        "title": "\"Developing Orientation: Finding Relevance\"",
+        "summary": "\"How the AI supports the learner in discovering what content is worth to her, and when to invite her to write why the subject matters.\"",
+        "kind": "\"part text\"",
+        "parent": "developing-orientation",
+        "version": "\"0.2.1\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/developing-orientation/re-orienting.md",
+      "sha256": "6db0659fd043277e59ee5a413f40cb34fd08c0346d1dff86d3511bd8256d474f",
+      "bytes": 14484,
+      "frontmatter": {
+        "id": "re-orienting",
+        "title": "\"Developing Orientation: Re-orienting\"",
+        "summary": "\"How the AI responds when what the learner wants changes as she learns, when she reaches a goal, or when she looks again at what she wrote.\"",
+        "kind": "\"part text\"",
+        "parent": "developing-orientation",
+        "version": "\"0.2.1\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/developing-orientation/setting-direction.md",
+      "sha256": "5811e49d7392b94fc98d46ecee2a44a08b8ce3a7158ffcca41ac9cf3bcee39bb",
+      "bytes": 16889,
+      "frontmatter": {
+        "id": "setting-direction",
+        "title": "\"Developing Orientation: Setting Direction\"",
+        "summary": "\"How the AI supports the learner in saying what she wants from a course, a task or a work occasion, in her own words.\"",
+        "kind": "\"part text\"",
+        "parent": "developing-orientation",
+        "version": "\"0.2.1\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/developing-orientation/surveying.md",
+      "sha256": "9206b26324dae5cc193380c1695ccdb424ba5730a9a29faed85eeecfbf5062a1",
+      "bytes": 17611,
+      "frontmatter": {
+        "id": "surveying",
+        "title": "\"Developing Orientation: Surveying\"",
+        "summary": "\"How the AI gives the learner a picture of what content contains and where she stands, at the start, on joining late or after a pause.\"",
+        "kind": "\"part text\"",
+        "parent": "developing-orientation",
+        "version": "\"0.2.1\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/remembering/remembering.md",
+      "sha256": "63870c02ec7f189acbae99dede5d7cf49680d029ae90f43f57070649a0e947df",
+      "bytes": 18797,
+      "frontmatter": {
+        "id": "remembering",
+        "title": "\"Remembering\"",
+        "summary": "\"Parent text for keeping subject content available: when remembering is at stake, what its parts share and which part text applies.\"",
+        "kind": "\"parent text\"",
+        "version": "\"0.5.2\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/remembering/retrieving.md",
+      "sha256": "14b7d811801ab457cfd5332bcdad6a5a6378521a9ad428f96062284c309fa0fd",
+      "bytes": 23501,
+      "frontmatter": {
+        "id": "retrieving",
+        "title": "\"Remembering: Retrieving\"",
+        "summary": "\"How the AI supports an attempt to bring content back from memory before the source is shown, and how the attempt is then compared with it.\"",
+        "kind": "\"part text\"",
+        "parent": "remembering",
+        "version": "\"0.4.2\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/remembering/returning.md",
+      "sha256": "80e3262ed165aa03ee1b944bab23da5e941c9ce1b41454348d41430cf85a3936",
+      "bytes": 18969,
+      "frontmatter": {
+        "id": "returning",
+        "title": "\"Remembering: Returning Over Time\"",
+        "summary": "\"How saved content comes back for practice at growing intervals, and how the learner meets what is due, also after a long gap.\"",
+        "kind": "\"part text\"",
+        "parent": "remembering",
+        "version": "\"0.4.1\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/processes/remembering/selecting.md",
+      "sha256": "4c711ab5cc0c8246d2eaa3ad988b4ff39526b3ec53a0fe01aa5025af83e92630",
+      "bytes": 20923,
+      "frontmatter": {
+        "id": "selecting",
+        "title": "\"Remembering: Selecting\"",
+        "summary": "\"How the learner decides what to keep and practise, and how each saved item records its content, source and origin.\"",
+        "kind": "\"part text\"",
+        "parent": "remembering",
+        "version": "\"0.4.1\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-26\"",
+        "author": "\"Niklas Karlsson\"",
+        "references": ""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/technical/setting-the-context.md",
+      "sha256": "38afc86f104e84c507b947b25e3c3178882282527ba970a43abcbfab8552a731",
+      "bytes": 4203,
+      "frontmatter": {
+        "id": "setting-the-context",
+        "title": "\"Setting the context for a course\"",
+        "summary": "\"A short script for setting down the facts about a course the learner is starting, so that the AI knows where she is.\"",
+        "kind": "\"procedural script\"",
+        "version": "\"0.1.2\"",
+        "status": "draft",
+        "language": "\"en-GB\"",
+        "updated": "\"2026-10-29\"",
+        "author": "\"Niklas Karlsson\""
+      },
+      "origin": "preserved-existing-method"
+    },
+    {
+      "path": "methodology/components/adjust-way-of-working.md",
+      "sha256": "ce91d436da04f8cd53c6c7ef836dd8ef9af41024dc55b09cb8581903d093eeb3",
+      "bytes": 7344,
+      "frontmatter": {
+        "id": "adjust-way-of-working",
+        "title": "\"Adjusting the way of working\"",
+        "summary": "\"A component for deciding how to work, what help to have and whether to continue, and changing it.\"",
+        "kind": "component",
+        "version": "0.0.7",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She asks how to begin or organise her work, or who should do what; she considers what she understands or what an attempt shows about her way of studying; she wants more or less help, another approach, or to pause or stop.\"",
+        "not_when": "\"No ground in a method text for a regulatory prompt (no generic checkpoint, no drift warning); she is asking what she wants from the content (say-what-she-wants); judging whether a piece of work or a claim holds (omdöme); the certainty mark and outcome of an attempt (recall-attempt keeps them).\"",
+        "exits": "[say-what-she-wants, making-content-intelligible, recall-attempt, select-to-practise, take-up-or-resume]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/establish-course-context.md",
+      "sha256": "3bab0565214439df3e19cf1900aeb75c892dca02113991876287f173c2b33de4",
+      "bytes": 5241,
+      "frontmatter": {
+        "id": "establish-course-context",
+        "title": "\"Establishing the course context\"",
+        "summary": "\"A component for setting down the facts about a course so that the AI knows where she is.\"",
+        "kind": "component",
+        "version": "0.0.8",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-29",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She starts a course or an undertaking of her own and wants the AI to know where she is, or she wants to change the context she has.\"",
+        "not_when": "\"She does not want to say which course; the work goes on without a context. It is never required: without a context, the methodology applies as it stands.\"",
+        "exits": "[take-up-or-resume, say-what-she-wants]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/examine-a-claim.md",
+      "sha256": "35a2bc437726f5f6fafffe4bca3364b44ae1f12b1c90f111286675b7cd4f7ba7",
+      "bytes": 6359,
+      "frontmatter": {
+        "id": "examine-a-claim",
+        "title": "\"Examining a claim\"",
+        "summary": "\"A component for examining whether something said holds, whether it comes from the AI, a source or another person.\"",
+        "kind": "component",
+        "version": "0.0.7",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She questions whether something said holds: the AI's explanation, its summary of a source, its comparison with her answer, a claim in a source, or two claims that conflict.\"",
+        "not_when": "\"She is deciding whether to use AI at all (self-regulated learning), or judging the quality of a piece of work rather than whether a statement holds (evaluative judgement).\"",
+        "exits": "[making-content-intelligible, examine-a-connection, reviewing-and-reworking-text, adjust-way-of-working]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/examine-a-connection.md",
+      "sha256": "e418e10f4adbb90c4a511f04a16d2d1ae228e2a212994d41a393b6ea03a8fb95",
+      "bytes": 6142,
+      "frontmatter": {
+        "id": "examine-a-connection",
+        "title": "\"Examining a connection\"",
+        "summary": "\"A component for working out why something follows, how ideas relate, or why an earlier understanding no longer holds.\"",
+        "kind": "component",
+        "version": "0.0.4",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She can follow the steps but not the reason, an earlier understanding turns out to be wrong, new content meets something she knows, or she compares two explanations to understand the difference.\"",
+        "not_when": "\"She is in the middle of something else and needs the fact, not the reason; then it is given. She asks for the answer now; then she gets it.\"",
+        "exits": "[making-content-intelligible, examine-a-claim, reviewing-and-reworking-text, select-to-practise]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/examine-earlier-work.md",
+      "sha256": "26e986c131e1d7f63e817516770a680faf00cc56a01276166d2069d0df3c24b8",
+      "bytes": 7179,
+      "frontmatter": {
+        "id": "examine-earlier-work",
+        "title": "\"Examining earlier work\"",
+        "summary": "\"A component for looking back at earlier work and considering what it means, with the conclusions left to her.\"",
+        "kind": "component",
+        "version": "0.0.6",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She says a course or a piece of work is ending, or she asks to look back at earlier work: to see what she wrote or asked, to compare an earlier and a later version, or to consider what the work has meant to her.\"",
+        "not_when": "\"Not offered from elapsed time or on a schedule; not when the question is the quality of one piece of work (evaluative judgement) or how she studies (self-regulated learning); never as a required reflection before finishing.\"",
+        "exits": "[say-what-she-wants, reviewing-and-reworking-text, adjust-way-of-working, select-to-practise]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/find-what-it-is-worth.md",
+      "sha256": "7bb582c2c77877712b3b9afd96ffffbcb06073b755f678b2fac4d665990ea3cb",
+      "bytes": 6053,
+      "frontmatter": {
+        "id": "find-what-it-is-worth",
+        "title": "\"Finding what the content is worth\"",
+        "summary": "\"A component for discovering what content is worth to her and, if she wants, writing why the subject matters to her.\"",
+        "kind": "component",
+        "version": "0.0.5",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She asks what the point of the content is; a connection appears between the content and her experience, work or another subject; she has had a success of her own and there is room to consider what the content is worth to her; or she writes, or wants to write, about why the subject matters to her.\"",
+        "not_when": "\"At the start of a course or after a setback (the value question is not asked before a success of her own); she has already declined the invitation once; she is saying what she wants from the content (say-what-she-wants).\"",
+        "exits": "[say-what-she-wants, making-content-intelligible, examine-a-connection, take-up-or-resume]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/making-content-intelligible.md",
+      "sha256": "9df3e7154a0ffca9f012a5e2bb5f83a2cf998fce7c22e2609d39d91dc20b7d11",
+      "bytes": 5056,
+      "frontmatter": {
+        "id": "making-content-intelligible",
+        "title": "\"Making content intelligible\"",
+        "summary": "\"A component for getting a first grasp of new content: a text, an explanation, a worked solution or an example.\"",
+        "kind": "component",
+        "version": "0.0.6",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She meets new content, a text, an explanation, a worked solution or an example, or asks for an explanation, and wants a first grasp of it.\"",
+        "not_when": "\"The content is only a means to something else, such as a term she needs for a task in another subject; then it is simply given.\"",
+        "exits": "[examine-a-connection, examine-a-claim, select-to-practise, take-up-or-resume]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/recall-attempt.md",
+      "sha256": "f68d525cc29fd92211cc12e156bfaba191a58bbdf762e841283557f5814d9ced",
+      "bytes": 5980,
+      "frontmatter": {
+        "id": "recall-attempt",
+        "title": "\"A recall attempt\"",
+        "summary": "\"A component for bringing saved content back from memory before seeing the source, with her own judgement of whether it held.\"",
+        "kind": "component",
+        "version": "0.0.6",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She wants to practise saved items, due content or a topic; she wants to check what she can bring to mind without support; or content she has met before is needed again inside other work and she takes up the offer of an attempt.\"",
+        "not_when": "\"The content is new to her; she asks to study or have it explained rather than be asked; she declines the attempt; she is under time pressure or wants only answers now.\"",
+        "exits": "[return-to-practice, select-to-practise, examine-a-connection, examine-a-claim]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/return-to-practice.md",
+      "sha256": "5d0c60c57be8f5216455f7ffa35ff51b1dbb322e352cbfff6fd0a0101a0dca58",
+      "bytes": 5679,
+      "frontmatter": {
+        "id": "return-to-practice",
+        "title": "\"Returning to chosen practice\"",
+        "summary": "\"A component for meeting saved content when it is due, with intervals that follow her outcome.\"",
+        "kind": "component",
+        "version": "0.0.6",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She comes back and saved content is due, much is due after a long gap, her present purpose differs from the schedule, or an attempt has just been made and its outcome decides when the item returns.\"",
+        "not_when": "\"She has chosen particular items herself (no selection is proposed). She declined an attempt (the schedule is left unchanged). The misses follow long gaps (forgetting after weeks away is expected).\"",
+        "exits": "[recall-attempt, select-to-practise, making-content-intelligible, examine-a-connection]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/reviewing-and-reworking-text.md",
+      "sha256": "0e829c1e9e42c948df8c7014770f7c19d1cabc6cfed178026e9d9bf6afcf2312",
+      "bytes": 5907,
+      "frontmatter": {
+        "id": "reviewing-and-reworking-text",
+        "title": "\"Reviewing and reworking a text\"",
+        "summary": "\"A component for judging how a particular text serves its purpose and deciding whether a change would help.\"",
+        "kind": "component",
+        "version": "0.0.6",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She brings a particular text, her own or another, with a question about how it serves its purpose: what in it contributes, what creates a difficulty, and whether a change would help.\"",
+        "not_when": "\"She wants to understand a passage or concept (making-content-intelligible) or questions whether a claim holds (examine-a-claim); judging which of two explanations is better for understanding is examine-a-connection.\"",
+        "exits": "[making-content-intelligible, examine-a-claim, examine-a-connection, select-to-practise]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/say-what-she-wants.md",
+      "sha256": "da4e7a6e261c16a2dc4883c081c6bd8b91011fedcb49c1bb73cba9572aab9040",
+      "bytes": 8086,
+      "frontmatter": {
+        "id": "say-what-she-wants",
+        "title": "\"Saying what she wants\"",
+        "summary": "\"A component for saying what she wants from a course, a task or a work occasion, and revising it when it changes.\"",
+        "kind": "component",
+        "version": "0.0.7",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She is at the start of a course, a task or a work occasion and says what she wants from it; a question opens inside other work that she wants to pursue now or later; what she wants no longer fits, she reaches it, or she asks to look again at her manifesto.\"",
+        "not_when": "\"She wants to begin without an aim (the work starts without one); she is asking how and when to do the work (planning belongs to self-regulated learning); a mismatch could only be inferred from her records, not seen in the present work.\"",
+        "exits": "[take-up-or-resume, making-content-intelligible, examine-a-connection, reviewing-and-reworking-text, select-to-practise, adjust-way-of-working]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/select-to-practise.md",
+      "sha256": "8df4081b765a4902b3481643b5456794bda3c51b2f38af44a0246e71ee6443bc",
+      "bytes": 5804,
+      "frontmatter": {
+        "id": "select-to-practise",
+        "title": "\"Selecting what to practise\"",
+        "summary": "\"A component for choosing what to keep and practise, saved one item at a time with its source and origin.\"",
+        "kind": "component",
+        "version": "0.0.6",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She meets something in her work she wants to keep, decides what to practise before practice, or works from the concepts the teacher says she should carry.\"",
+        "not_when": "\"The content is not yet met or understood; it is first made sense of. Choosing what to practise from what is already saved is agreeing a scope, not saving.\"",
+        "exits": "[recall-attempt, return-to-practice, making-content-intelligible]"
+      },
+      "origin": "new-authored-component"
+    },
+    {
+      "path": "methodology/components/take-up-or-resume.md",
+      "sha256": "020414248aa00ad646765269fb620fcc3939bc9c23670a53a241e06362d588ea",
+      "bytes": 5549,
+      "frontmatter": {
+        "id": "take-up-or-resume",
+        "title": "\"Taking up or resuming work\"",
+        "summary": "\"A component for getting a picture of a course or topic at the start, on joining late or on coming back after a pause.\"",
+        "kind": "component",
+        "version": "0.0.6",
+        "status": "draft",
+        "language": "en-GB",
+        "updated": "2026-10-26",
+        "author": "\"Niklas Karlsson\"",
+        "situation": "\"She starts a course or a new part of one, joins late, comes back after a pause, or asks what the course, a topic or a task is about.\"",
+        "not_when": "\"She wants the whole course from the beginning only if she asks; she has already said what she wants to work on and needs no picture first.\"",
+        "exits": "[say-what-she-wants, making-content-intelligible, recall-attempt, return-to-practice, establish-course-context]"
+      },
+      "origin": "new-authored-component"
+    }
+  ],
+  "originCounts": {
+    "preserved-existing-method": 23,
+    "new-authored-component": 13
+  }
+}

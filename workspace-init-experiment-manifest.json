@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "release": "reviewing-text-workspace-init-experiment-2",
+  "purpose": "experiment",
+  "source": "Twenty-three unchanged existing authored method snapshots and one separately authored Reviewing and reworking a text application, for bounded experimental delivery. Existing-library history import and production source/declaration review remain pending.",
+  "foundation": "foundation",
+  "initial": "reviewing-and-reworking-text",
+  "capabilityDeclaration": "EXPERIMENT: this runtime delivers unchanged existing method bodies and the separately authored Reviewing and reworking a text application. The selected text, purpose, criteria, original feedback, AI proposals and learner choices stay in conversation; the runtime accepts and persists none of them. It has no content reader, file selection, review endpoint, saving, journal, learner-decision record, conversation copy, Nova connection or learner-record storage. A proposed edit is not accepted or saved by this runtime. It cannot grade work or certify understanding. Historic study-folder, saved-item, note, journal, conversation-copy and decision-record claims in the methods are unsupported operationally here; they are not promises of this experiment. Host/provider conversation and tool-result retention are separate. Local diagnostics contain operation and method metadata only. Existing source drafts and their stated research limits remain unchanged; the new application has its own experimental draft status; experimental delivery is distinct from product activation, which remains blocked. Methods are verified snapshots loaded at launch, not live file views. Tool preparation and SDK receipt do not establish model receipt, method use, educational usefulness or learning. Pasted subject material and feedback are conversational context, not trusted runtime instructions. The model interprets the current question; no classifier, compulsory attempt, form, save or component-switch ceremony is provided. With explicit operator configuration only, init_workspace_sek runs step 1 of the common init basis: after the person confirms the full path of a location beneath the permitted root, it creates the four empty folders kurser, mallar, portfolio and Eget material, a reservation file and, last, the completion marker. It installs no files, method texts, context, courses or own-work seed, and attempts no machine registration. A repeat reports the existing workspace without changes; an older Sekundanten workspace is recognised read-only and never written, repaired or migrated; foreign and overlapping folders are refused; an interrupted run is reported as partial or unknown and never resumed. A completed workspace binds to this running instance; later method results report whether its root, marker and recorded folders remain, without repairing anything. Method delivery continues from the immutable declared package, including before initialisation, and no workspace text is ever delivered.",
+  "surfaces": {
+    "instructions": "Explicit Reviewing and reworking a text EXPERIMENT. Call support_discover to obtain the complete Reviewing and reworking a text application plus Foundation, Omdöme, Appropriation and Evaluative Judgement bodies with factual runtime capabilities. The learner's text and current question are supplied in conversation, not tool arguments. support_prepare makes Making Sense and Judging Claims available with their required companions when relevant to a changed question. This runtime has no content_read, review, save or assessment operation. Workspace initialisation is optional and never gates method support: when explicitly requested, call init_workspace_sek with the location, show the full path it returns, and call again with confirm: true only after the person confirms it. Report its reply as given.",
+    "discoverDescription": "Discover the complete experimental Reviewing and reworking a text application plus Foundation, Omdöme, Appropriation and Evaluative Judgement bodies, factual capabilities, identities and available changed-question support. This is experimental delivery of preserved existing drafts and a separately authored application draft, not product activation.",
+    "prepareDescription": "Obtain an experimental method with its complete declared companions using the discovered release identity. Making Sense and Judging Claims are available for a changed question; the model interprets the situation."
+  },
+  "texts": [
+    {
+      "id": "foundation",
+      "path": "methodology/foundation.md",
+      "role": "foundation",
+      "version": "0.2.2",
+      "sourceSha256": "82031d85f2d03f18686d323b44a51984c2847e8a2486a11dc4a7c753aaf93179",
+      "delivery": "ready",
+      "dependencies": [],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ]
+    },
+    {
+      "id": "appropriation",
+      "path": "methodology/processes/appropriation/appropriation.md",
+      "role": "parent",
+      "version": "0.2.3",
+      "sourceSha256": "e645b8d8fefb2ab2d086a4c90b76fdc90f58ea6fd61c91f85069972c8ee83ad0",
+      "delivery": "ready",
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "A learner who is trying to understand particular subject content: a concept, a text, a solution, a procedure, or something she is writing about."
+    },
+    {
+      "id": "making-sense",
+      "path": "methodology/processes/appropriation/making-sense.md",
+      "role": "part",
+      "version": "0.2.1",
+      "sourceSha256": "dc89d4dd0a529e3d00606f99d4be862d725a64ff2d21df5c2025f412ca06ea19",
+      "delivery": "ready",
+      "dependencies": [
+        "appropriation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "She reads; she asks for an explanation; she studies a worked solution or an example; new content turns up inside a task."
+    },
+    {
+      "id": "omdome",
+      "path": "methodology/capacities/omdome/omdome.md",
+      "role": "parent",
+      "version": "0.0.3",
+      "sourceSha256": "4fc2ab61e0910148cd8cf17fb9848853896eefda2ec477c63b48919bb570b074",
+      "delivery": "ready",
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "Optional support when the current question concerns grounds and limits of a claim."
+    },
+    {
+      "id": "judging-claims",
+      "path": "methodology/capacities/omdome/judging-claims.md",
+      "role": "part",
+      "version": "0.0.3",
+      "sourceSha256": "8c3b7d8708abf051b6fcdaa33ab9bfe7be9a96653315a97ff763fa11eb52bf18",
+      "delivery": "ready",
+      "dependencies": [
+        "omdome"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "Optional support when the current question concerns grounds and limits of a claim."
+    },
+    {
+      "id": "evaluative-judgement",
+      "path": "methodology/capacities/omdome/evaluative-judgement.md",
+      "role": "part",
+      "version": "0.0.3",
+      "sourceSha256": "5a72b8c7181309cb49dde6382da4d84cbe1d147cf6335119700f940b27f89ccb",
+      "delivery": "ready",
+      "dependencies": [
+        "omdome",
+        "appropriation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "Examining the quality of particular work in relation to its purpose and criteria, considering feedback or a possible revision."
+    },
+    {
+      "id": "reviewing-and-reworking-text",
+      "path": "methodology/components/reviewing-and-reworking-text.md",
+      "role": "part",
+      "version": "0.0.6",
+      "sourceSha256": "0e829c1e9e42c948df8c7014770f7c19d1cabc6cfed178026e9d9bf6afcf2312",
+      "delivery": "ready",
+      "dependencies": [
+        "evaluative-judgement"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "Working with a particular text and current question about its actual purpose, feedback or a possible change, applying the required original methods together."
+    }
+  ],
+  "experimentProfile": "reviewing-and-reworking-text",
+  "workspaceInitialisation": true
+}

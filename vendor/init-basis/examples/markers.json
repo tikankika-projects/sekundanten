@@ -1,0 +1,18 @@
+[
+  {
+    "service": "as",
+    "path": "Assessment_Suite/_meta/workspace.json"
+  },
+  {
+    "service": "ts",
+    "path": "Teaching_Suite/_meta/profession.json"
+  },
+  {
+    "service": "sek",
+    "path": ".sekundanten.json"
+  },
+  {
+    "service": "sek",
+    "path": ".sekundanten-workspace.json"
+  }
+]

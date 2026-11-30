@@ -1,0 +1,41 @@
+{
+  "service": "sek",
+  "tool": "init_workspace_sek",
+  "describe": "describe_workspace_sek",
+  "tree": "workspace_tree_sek",
+  "read": "file_read_sek",
+  "route": "client",
+  "context": "init_context_sek",
+  "unit": "init_course",
+  "marker": ".sekundanten.json",
+  "modes": [
+    "local",
+    "box"
+  ],
+  "initModes": [
+    "local"
+  ],
+  "boxAccess": "read-only",
+  "protected": "portfolio/_system/fabricated-protected.txt",
+  "refFor": {
+    "prefix": "sek-entry:",
+    "normalisation": "NFC",
+    "encoding": "base64url"
+  },
+  "stateEnv": "SEKUNDANTEN_STATE_DIR",
+  "kitCommit": "849d88719360e9f1a279b6199e01431d8d8c0648",
+  "evidence": {
+    "init": "Client route. At kit 0.0.86 the local run has 6 pass, 3 fail, 2 missing, 1 not testable and 1 not applicable row; box initialisation is not applicable. No complete initialisation pass.",
+    "add": "Client route, local mode. At kit 0.0.86 all 17 local add rows are not-run because the add check needs describe, which this connection does not serve; box rows are not applicable. No add or mutation evidence.",
+    "read": "Client route. At kit 0.0.86 local read rows have 1 pass, 3 fail, 2 missing and 2 not testable; read-only box rows have 4 pass, 3 fail and 1 not testable. No complete read pass."
+  },
+  "shellRead": {
+    "service": "sek-shell",
+    "modes": ["box"],
+    "routes": { "box": "shell" },
+    "evidence": "Shell route, read-only box mode, as in PS kit 0.0.86's sek-shell profile. Box rows have 4 pass, 3 fail and 1 not testable; local shell rows are not applicable. Fresh fixtures are prepared on the local client route. No complete read pass or full amendment 0.0.47 claim."
+  },
+  "add": "material_add_sek",
+  "lookup": "operation_lookup_sek",
+  "addRead": "file_read_sek"
+}

@@ -1,0 +1,686 @@
+{
+  "schemaVersion": 1,
+  "release": "first-trial-candidate-3",
+  "purpose": "learner-support",
+  "source": "Explicit production declaration of all 36 inventory texts as authored, including drafts and blocked components. Authored statuses and tool names are observations, not eligibility conditions or tool offers. The Git-history import remains pending.",
+  "foundation": "foundation",
+  "entry": "entry",
+  "surfaces": {
+    "instructions": "At the start, when no workspace is connected, the first step is init_workspace_sek. Once workspace setup succeeds, the next step is init_context_sek; she may decline it. Each step writes only after her explicit yes. Discover method support with support_discover before preparing or reading a method from this release; use an identifier and the release identity it returns. In local production, connect a workspace before using support_discover, support_prepare or method_read_sek. If no workspace is connected, call init_workspace_sek first; after success, offer init_context_sek as step 2, which she may decline. For set-up, call init_workspace_sek without a location first. The service asks for her confirmation through the host where it can; otherwise show its proposal, collect her explicit yes and pass back its session-bound confirmation token; a bare confirm: true is refused. Save her own text with own_work_create only on her decision in the current confirmed workspace; own_work_read reads it back. Ask her to place files in Osorterat herself when you do not hold their exact bytes; never retype or re-encode a file. Files she places there herself can be found through the workspace tree; file_read_sek returns admitted files as bytes, decoding text, and Sekundanten cannot yet read PDF or image content. Each method tool reply is one text block containing the complete reply. method_read_sek returns exactly one requested text and related ids for separate reads; support_prepare returns its complete declared dependency bundle.",
+    "discoverDescription": "Discover the declared method support, with current capabilities, Foundation and Entry bodies and a list of every other text with its own authored status and applicability. Read one listed text with method_read_sek using its id and this release identity; related ids can be fetched in separate reads. support_prepare supplies a complete dependency bundle. No learner content is needed.",
+    "prepareDescription": "Obtain any declared method or component text with its declared parent and method-text companions, using an identifier and the release identity returned by support_discover. Authored draft and delivery statuses are preserved; named tools need not exist. No learner content is needed."
+  },
+  "texts": [
+    {
+      "id": "foundation",
+      "path": "methodology/foundation.md",
+      "role": "foundation",
+      "version": "0.2.2",
+      "sourceSha256": "82031d85f2d03f18686d323b44a51984c2847e8a2486a11dc4a7c753aaf93179",
+      "delivery": null,
+      "dependencies": [],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ]
+    },
+    {
+      "id": "entry",
+      "path": "methodology/entry.md",
+      "role": "entry",
+      "version": "0.1.0",
+      "sourceSha256": "5ac2d27f6dec3c8f5ae21090a54273d6b24f1fbbe61013eb04037dd23252299f",
+      "delivery": null,
+      "dependencies": [],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ]
+    },
+    {
+      "id": "appropriation",
+      "path": "methodology/processes/appropriation/appropriation.md",
+      "role": "parent",
+      "version": "0.2.3",
+      "sourceSha256": "e645b8d8fefb2ab2d086a4c90b76fdc90f58ea6fd61c91f85069972c8ee83ad0",
+      "delivery": null,
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "A learner who is trying to understand particular subject content: a concept, a text, a solution, a procedure, or something she is writing about."
+    },
+    {
+      "id": "making-sense",
+      "path": "methodology/processes/appropriation/making-sense.md",
+      "role": "part",
+      "version": "0.2.1",
+      "sourceSha256": "dc89d4dd0a529e3d00606f99d4be862d725a64ff2d21df5c2025f412ca06ea19",
+      "delivery": null,
+      "dependencies": [
+        "appropriation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She reads; she asks for an explanation; she studies a worked solution or an example; new content turns up inside a task."
+    },
+    {
+      "id": "developing-orientation",
+      "path": "methodology/processes/developing-orientation/developing-orientation.md",
+      "role": "parent",
+      "version": "0.2.2",
+      "sourceSha256": "42d2518ecb73f4e90140ee78a870d62f8ba36e5010b4c86877994c2ba43a435e",
+      "delivery": null,
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "A learner who is finding her way in particular subject content: what it contains, what in it matters to her, and what she wants from it."
+    },
+    {
+      "id": "surveying",
+      "path": "methodology/processes/developing-orientation/surveying.md",
+      "role": "part",
+      "version": "0.2.1",
+      "sourceSha256": "9206b26324dae5cc193380c1695ccdb424ba5730a9a29faed85eeecfbf5062a1",
+      "delivery": null,
+      "dependencies": [
+        "developing-orientation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She starts a course or a new part of one, joins late, comes back after a pause, or asks what the course, a topic or a task is about."
+    },
+    {
+      "id": "setting-direction",
+      "path": "methodology/processes/developing-orientation/setting-direction.md",
+      "role": "part",
+      "version": "0.2.1",
+      "sourceSha256": "5811e49d7392b94fc98d46ecee2a44a08b8ce3a7158ffcca41ac9cf3bcee39bb",
+      "delivery": null,
+      "dependencies": [
+        "developing-orientation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She is at the start of a course, a task or a work occasion and says what she wants from it; a question opens inside other work that she wants to pursue now or later; what she wants no longer fits, she reaches it, or she asks to look again at her manifesto."
+    },
+    {
+      "id": "re-orienting",
+      "path": "methodology/processes/developing-orientation/re-orienting.md",
+      "role": "part",
+      "version": "0.2.1",
+      "sourceSha256": "6db0659fd043277e59ee5a413f40cb34fd08c0346d1dff86d3511bd8256d474f",
+      "delivery": null,
+      "dependencies": [
+        "developing-orientation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She is at the start of a course, a task or a work occasion and says what she wants from it; a question opens inside other work that she wants to pursue now or later; what she wants no longer fits, she reaches it, or she asks to look again at her manifesto."
+    },
+    {
+      "id": "finding-relevance",
+      "path": "methodology/processes/developing-orientation/finding-relevance.md",
+      "role": "part",
+      "version": "0.2.1",
+      "sourceSha256": "0f67b77ca1b066aead79e82a648b481104e609672aa998765ae84ed892fb7409",
+      "delivery": null,
+      "dependencies": [
+        "developing-orientation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She asks what the point of the content is; a connection appears between the content and her experience, work or another subject; she has had a success of her own and there is room to consider what the content is worth to her; or she writes, or wants to write, about why the subject matters to her."
+    },
+    {
+      "id": "becoming",
+      "path": "methodology/becoming/becoming.md",
+      "role": "parent",
+      "version": "0.0.4",
+      "sourceSha256": "184f42fad27dd563f08b682e9592552aacd61a3a7725a606a6fa3cf426cf14aa",
+      "delivery": null,
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the AI supports the learner in looking back on her work, leaving what it means for her relation to the subject to her."
+    },
+    {
+      "id": "evaluative-judgement",
+      "path": "methodology/capacities/omdome/evaluative-judgement.md",
+      "role": "part",
+      "version": "0.0.3",
+      "sourceSha256": "5a72b8c7181309cb49dde6382da4d84cbe1d147cf6335119700f940b27f89ccb",
+      "delivery": null,
+      "dependencies": [
+        "omdome"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the AI supports the learner in judging the quality of a piece of work against its purpose and relevant criteria."
+    },
+    {
+      "id": "judging-claims",
+      "path": "methodology/capacities/omdome/judging-claims.md",
+      "role": "part",
+      "version": "0.0.3",
+      "sourceSha256": "8c3b7d8708abf051b6fcdaa33ab9bfe7be9a96653315a97ff763fa11eb52bf18",
+      "delivery": null,
+      "dependencies": [
+        "omdome"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the AI supports the learner in examining whether something said holds, whether it comes from the AI, a source or another person."
+    },
+    {
+      "id": "omdome",
+      "path": "methodology/capacities/omdome/omdome.md",
+      "role": "parent",
+      "version": "0.0.3",
+      "sourceSha256": "4fc2ab61e0910148cd8cf17fb9848853896eefda2ec477c63b48919bb570b074",
+      "delivery": null,
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "Parent text for the capacity to judge the quality of work and whether claims hold, with its two components."
+    },
+    {
+      "id": "adjusting",
+      "path": "methodology/capacities/self-regulated-learning/adjusting.md",
+      "role": "part",
+      "version": "0.0.2",
+      "sourceSha256": "ec81519408bb0a5c3132b9854ab059dee8640fbab2e67e2b547de839749b674c",
+      "delivery": null,
+      "dependencies": [
+        "self-regulated-learning"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the AI responds when the learner wants to change her approach, the help she receives, or whether to continue or stop."
+    },
+    {
+      "id": "monitoring",
+      "path": "methodology/capacities/self-regulated-learning/monitoring.md",
+      "role": "part",
+      "version": "0.0.2",
+      "sourceSha256": "8f13df40677b296c3db6189972793169951077656e8a24b09f71440442202f6d",
+      "delivery": null,
+      "dependencies": [
+        "self-regulated-learning"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the AI supports the learner in considering what she understands and how her present way of working serves her."
+    },
+    {
+      "id": "planning",
+      "path": "methodology/capacities/self-regulated-learning/planning.md",
+      "role": "part",
+      "version": "0.0.2",
+      "sourceSha256": "b311e40baeceb30ee90e21509b390fdc8b1aff41cd04dda5035c0e774c1ec1ce",
+      "delivery": null,
+      "dependencies": [
+        "self-regulated-learning"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the AI supports the learner in arranging how to pursue her work, including when and how to use AI, without requiring a written plan."
+    },
+    {
+      "id": "self-regulated-learning",
+      "path": "methodology/capacities/self-regulated-learning/self-regulated-learning.md",
+      "role": "parent",
+      "version": "0.0.4",
+      "sourceSha256": "0f5ba92de8c8c56ad6e0fc5550d445f56d8288205c3840de7f84d43690783980",
+      "delivery": null,
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "Parent text for the learner's direction of her own learning, including how she uses AI, through planning, monitoring and adjusting."
+    },
+    {
+      "id": "connecting",
+      "path": "methodology/processes/appropriation/connecting.md",
+      "role": "part",
+      "version": "0.2.3",
+      "sourceSha256": "0d698aabdc3628d5249a8707849cd2e5e05ad78a6a6ccd2554c3cdc698a091eb",
+      "delivery": null,
+      "dependencies": [
+        "appropriation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the AI supports the learner in working out why something follows and how ideas relate, including when an earlier understanding proves wrong."
+    },
+    {
+      "id": "remembering",
+      "path": "methodology/processes/remembering/remembering.md",
+      "role": "parent",
+      "version": "0.5.2",
+      "sourceSha256": "63870c02ec7f189acbae99dede5d7cf49680d029ae90f43f57070649a0e947df",
+      "delivery": null,
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "Parent text for keeping subject content available: when remembering is at stake, what its parts share and which part text applies."
+    },
+    {
+      "id": "retrieving",
+      "path": "methodology/processes/remembering/retrieving.md",
+      "role": "part",
+      "version": "0.4.2",
+      "sourceSha256": "14b7d811801ab457cfd5332bcdad6a5a6378521a9ad428f96062284c309fa0fd",
+      "delivery": null,
+      "dependencies": [
+        "remembering"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the AI supports an attempt to bring content back from memory before the source is shown, and how the attempt is then compared with it."
+    },
+    {
+      "id": "returning",
+      "path": "methodology/processes/remembering/returning.md",
+      "role": "part",
+      "version": "0.4.1",
+      "sourceSha256": "80e3262ed165aa03ee1b944bab23da5e941c9ce1b41454348d41430cf85a3936",
+      "delivery": null,
+      "dependencies": [
+        "remembering"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How saved content comes back for practice at growing intervals, and how the learner meets what is due, also after a long gap."
+    },
+    {
+      "id": "selecting",
+      "path": "methodology/processes/remembering/selecting.md",
+      "role": "part",
+      "version": "0.4.1",
+      "sourceSha256": "4c711ab5cc0c8246d2eaa3ad988b4ff39526b3ec53a0fe01aa5025af83e92630",
+      "delivery": null,
+      "dependencies": [
+        "remembering"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "How the learner decides what to keep and practise, and how each saved item records its content, source and origin."
+    },
+    {
+      "id": "setting-the-context",
+      "path": "methodology/technical/setting-the-context.md",
+      "role": "technical",
+      "version": "0.1.2",
+      "sourceSha256": "38afc86f104e84c507b947b25e3c3178882282527ba970a43abcbfab8552a731",
+      "delivery": null,
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "A short script for setting down the facts about a course the learner is starting, so that the AI knows where she is."
+    },
+    {
+      "id": "adjust-way-of-working",
+      "path": "methodology/components/adjust-way-of-working.md",
+      "role": "component",
+      "version": "0.0.7",
+      "sourceSha256": "ce91d436da04f8cd53c6c7ef836dd8ef9af41024dc55b09cb8581903d093eeb3",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "self-regulated-learning",
+        "planning",
+        "monitoring",
+        "adjusting"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She asks how to begin or organise her work, or who should do what; she considers what she understands or what an attempt shows about her way of studying; she wants more or less help, another approach, or to pause or stop."
+    },
+    {
+      "id": "establish-course-context",
+      "path": "methodology/components/establish-course-context.md",
+      "role": "component",
+      "version": "0.0.8",
+      "sourceSha256": "3bab0565214439df3e19cf1900aeb75c892dca02113991876287f173c2b33de4",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "setting-the-context"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She starts a course or an undertaking of her own and wants the AI to know where she is, or she wants to change the context she has."
+    },
+    {
+      "id": "examine-a-claim",
+      "path": "methodology/components/examine-a-claim.md",
+      "role": "component",
+      "version": "0.0.7",
+      "sourceSha256": "35a2bc437726f5f6fafffe4bca3364b44ae1f12b1c90f111286675b7cd4f7ba7",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "omdome",
+        "judging-claims"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She questions whether something said holds: the AI's explanation, its summary of a source, its comparison with her answer, a claim in a source, or two claims that conflict."
+    },
+    {
+      "id": "examine-a-connection",
+      "path": "methodology/components/examine-a-connection.md",
+      "role": "component",
+      "version": "0.0.4",
+      "sourceSha256": "e418e10f4adbb90c4a511f04a16d2d1ae228e2a212994d41a393b6ea03a8fb95",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "appropriation",
+        "connecting"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She can follow the steps but not the reason, an earlier understanding turns out to be wrong, new content meets something she knows, or she compares two explanations to understand the difference."
+    },
+    {
+      "id": "examine-earlier-work",
+      "path": "methodology/components/examine-earlier-work.md",
+      "role": "component",
+      "version": "0.0.6",
+      "sourceSha256": "26e986c131e1d7f63e817516770a680faf00cc56a01276166d2069d0df3c24b8",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "becoming"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She says a course or a piece of work is ending, or she asks to look back at earlier work: to see what she wrote or asked, to compare an earlier and a later version, or to consider what the work has meant to her."
+    },
+    {
+      "id": "find-what-it-is-worth",
+      "path": "methodology/components/find-what-it-is-worth.md",
+      "role": "component",
+      "version": "0.0.5",
+      "sourceSha256": "7bb582c2c77877712b3b9afd96ffffbcb06073b755f678b2fac4d665990ea3cb",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "developing-orientation",
+        "finding-relevance"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She asks what the point of the content is; a connection appears between the content and her experience, work or another subject; she has had a success of her own and there is room to consider what the content is worth to her; or she writes, or wants to write, about why the subject matters to her."
+    },
+    {
+      "id": "making-content-intelligible",
+      "path": "methodology/components/making-content-intelligible.md",
+      "role": "component",
+      "version": "0.0.6",
+      "sourceSha256": "9df3e7154a0ffca9f012a5e2bb5f83a2cf998fce7c22e2609d39d91dc20b7d11",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "appropriation",
+        "making-sense"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She meets new content, a text, an explanation, a worked solution or an example, or asks for an explanation, and wants a first grasp of it."
+    },
+    {
+      "id": "recall-attempt",
+      "path": "methodology/components/recall-attempt.md",
+      "role": "component",
+      "version": "0.0.6",
+      "sourceSha256": "f68d525cc29fd92211cc12e156bfaba191a58bbdf762e841283557f5814d9ced",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "remembering",
+        "retrieving"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She wants to practise saved items, due content or a topic; she wants to check what she can bring to mind without support; or content she has met before is needed again inside other work and she takes up the offer of an attempt."
+    },
+    {
+      "id": "return-to-practice",
+      "path": "methodology/components/return-to-practice.md",
+      "role": "component",
+      "version": "0.0.6",
+      "sourceSha256": "5d0c60c57be8f5216455f7ffa35ff51b1dbb322e352cbfff6fd0a0101a0dca58",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "remembering",
+        "returning"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She comes back and saved content is due, much is due after a long gap, her present purpose differs from the schedule, or an attempt has just been made and its outcome decides when the item returns."
+    },
+    {
+      "id": "reviewing-and-reworking-text",
+      "path": "methodology/components/reviewing-and-reworking-text.md",
+      "role": "component",
+      "version": "0.0.6",
+      "sourceSha256": "0e829c1e9e42c948df8c7014770f7c19d1cabc6cfed178026e9d9bf6afcf2312",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "omdome",
+        "evaluative-judgement",
+        "appropriation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She brings a particular text, her own or another, with a question about how it serves its purpose: what in it contributes, what creates a difficulty, and whether a change would help."
+    },
+    {
+      "id": "say-what-she-wants",
+      "path": "methodology/components/say-what-she-wants.md",
+      "role": "component",
+      "version": "0.0.7",
+      "sourceSha256": "da4e7a6e261c16a2dc4883c081c6bd8b91011fedcb49c1bb73cba9572aab9040",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "developing-orientation",
+        "setting-direction",
+        "re-orienting"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She is at the start of a course, a task or a work occasion and says what she wants from it; a question opens inside other work that she wants to pursue now or later; what she wants no longer fits, she reaches it, or she asks to look again at her manifesto."
+    },
+    {
+      "id": "select-to-practise",
+      "path": "methodology/components/select-to-practise.md",
+      "role": "component",
+      "version": "0.0.6",
+      "sourceSha256": "8df4081b765a4902b3481643b5456794bda3c51b2f38af44a0246e71ee6443bc",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "remembering",
+        "selecting"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She meets something in her work she wants to keep, decides what to practise before practice, or works from the concepts the teacher says she should carry."
+    },
+    {
+      "id": "take-up-or-resume",
+      "path": "methodology/components/take-up-or-resume.md",
+      "role": "component",
+      "version": "0.0.6",
+      "sourceSha256": "020414248aa00ad646765269fb620fcc3939bc9c23670a53a241e06362d588ea",
+      "delivery": null,
+      "dependencies": [
+        "foundation",
+        "developing-orientation",
+        "surveying"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State",
+        "Working Log"
+      ],
+      "situation": "She starts a course or a new part of one, joins late, comes back after a pause, or asks what the course, a topic or a task is about."
+    }
+  ],
+  "deliveryPolicy": "all-declared"
+}

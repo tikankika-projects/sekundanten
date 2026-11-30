@@ -1,0 +1,154 @@
+name: Windows
+on:
+  workflow_dispatch:
+    inputs:
+      node: {description: Node matrix entry, type: choice, required: false, default: both, options: [both, floor, '24.x']}
+      tests: {description: Space-separated test files; empty runs the full suite, type: string, required: false, default: ''}
+  pull_request: {branches: [main]}
+  push: {branches: [main]}
+permissions: {contents: read}
+jobs:
+  windows:
+    name: Windows Server / Node ${{ matrix.node }} / part ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(github.event_name == 'workflow_dispatch' && (inputs.node == 'floor' && '["floor"]' || inputs.node == '24.x' && '["24.x"]' || '["floor","24.x"]') || '["24.x"]') }}
+        part: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.tests != '' && '[1]' || '[1,2,3]') }}
+    env: {PYTHONUTF8: '1'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - name: Check method checkout line endings
+        shell: pwsh
+        run: |
+          $entries = git ls-files --eol -- methodology method-manifest.json method-library-inventory.json experiment-manifest.json reviewing-text-experiment-manifest.json workspace-init-experiment-manifest.json workspace-layout.json context-declaration.json course-layout.json templates examples/delivery-fixture vendor/init-basis/basis.mjs vendor/init-basis/context.mjs vendor/init-basis/driver.mjs vendor/init-basis/examples/markers.json vendor/init-basis/test/basis.test.mjs vendor/init-basis/test/platform.mjs vendor/init-basis/test/vectors.json vendor/init-basis/test/context-vectors.json vendor/init-basis/test/windows.test.mjs LICENSE vendor/init-basis/NOTICE .gitattributes .gitignore .pii-allowlist
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect method checkout line endings.' }
+          $entries
+          if (-not $entries -or ($entries | Where-Object { $_ -notmatch '\bw/(lf|none)\s' })) { throw 'Method checkout line endings are not LF.' }
+      - name: Read the Node floor from package.json
+        id: runtime
+        shell: pwsh
+        run: |
+          $floor = node tools/node-floor.mjs
+          $runtime = if ('${{ matrix.node }}' -eq 'floor') { $floor } else { '${{ matrix.node }}' }
+          "node=$runtime" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: '${{ steps.runtime.outputs.node }}', cache: npm}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npx tsc --noEmit
+      - name: Keep fabricated homes and paths below the Windows length limit
+        shell: pwsh
+        run: |
+          $fixtureTemp = Join-Path $env:USERPROFILE 'sek-temp'
+          $fixtureHome = Join-Path $fixtureTemp 'home'
+          $fixtureState = Join-Path $fixtureTemp 'state'
+          New-Item -ItemType Directory -Force $fixtureTemp, $fixtureHome, $fixtureState | Out-Null
+          "TEMP=$fixtureTemp" >> $env:GITHUB_ENV
+          "TMP=$fixtureTemp" >> $env:GITHUB_ENV
+          "HOME=$fixtureHome" >> $env:GITHUB_ENV
+          "USERPROFILE=$fixtureHome" >> $env:GITHUB_ENV
+          "SEKUNDANTEN_STATE_DIR=$fixtureState" >> $env:GITHUB_ENV
+      - name: Run selected tests or every test, including the native Windows smoke
+        shell: pwsh
+        env: {SEK_TEST_TIME_FACTOR: '3', SEK_REQUIRE_PYTHON: '1', SEK_TEST_FILES: '${{ inputs.tests }}', SEK_TEST_RESULTS_FILE: windows-tests.jsonl}
+        run: |
+          $files = [string]$env:SEK_TEST_FILES
+          if ($files -ne '' -and [string]::IsNullOrWhiteSpace($files)) {
+            throw 'Choose existing test files below tests.'
+          }
+          if ($files -eq '') {
+            $env:SEK_TEST_SHARD = "${{ matrix.part }}/3"
+            npm test -- --test-timeout=120000 --test-concurrency=2 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tools/test-results.mjs --test-reporter-destination=stdout
+          } else {
+            $testFiles = @()
+            foreach ($file in ($files.Trim() -split '\s+')) {
+              if ($file -notmatch '^tests/[A-Za-z0-9][A-Za-z0-9._-]*\.test\.mjs$' -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                throw 'Choose existing test files below tests.'
+              }
+              $testFiles += $file
+            }
+            node --test --test-timeout=120000 --test-concurrency=2 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tools/test-results.mjs --test-reporter-destination=stdout @testFiles
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: npm run test:basis
+        env: {SEK_TEST_TIME_FACTOR: '3', SEK_REQUIRE_PYTHON: '1'}
+        if: matrix.part == 1 && (github.event_name != 'workflow_dispatch' || inputs.tests == '')
+      - name: Count and list every skipped test
+        if: always()
+        run: node tools/summarise-tests.mjs windows-tests.jsonl windows-tests-summary.md
+      - name: Preserve results, including every skipped test
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: {name: 'windows-node-${{ matrix.node }}-part-${{ matrix.part }}', path: "windows-tests.jsonl\nwindows-tests-summary.md", if-no-files-found: warn}
+  minimum-runtime-smoke:
+    name: Windows Server / minimum Node from package.json
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: {PYTHONUTF8: '1'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - name: Check method checkout line endings
+        shell: pwsh
+        run: |
+          $entries = git ls-files --eol -- methodology method-manifest.json method-library-inventory.json experiment-manifest.json reviewing-text-experiment-manifest.json workspace-init-experiment-manifest.json workspace-layout.json context-declaration.json course-layout.json templates examples/delivery-fixture vendor/init-basis/basis.mjs vendor/init-basis/context.mjs vendor/init-basis/driver.mjs vendor/init-basis/examples/markers.json vendor/init-basis/test/basis.test.mjs vendor/init-basis/test/platform.mjs vendor/init-basis/test/vectors.json vendor/init-basis/test/context-vectors.json vendor/init-basis/test/windows.test.mjs LICENSE vendor/init-basis/NOTICE .gitattributes .gitignore .pii-allowlist
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect method checkout line endings.' }
+          $entries
+          if (-not $entries -or ($entries | Where-Object { $_ -notmatch '\bw/(lf|none)\s' })) { throw 'Method checkout line endings are not LF.' }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: '24.x', cache: npm}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Read the Node floor from package.json
+        id: runtime
+        shell: pwsh
+        run: |
+          $floor = node tools/node-floor.mjs
+          "node=$floor" >> $env:GITHUB_OUTPUT
+          $fixtureTemp = Join-Path $env:USERPROFILE 'sek-smoke-temp'
+          New-Item -ItemType Directory -Force $fixtureTemp | Out-Null
+          "TEMP=$fixtureTemp" >> $env:GITHUB_ENV
+          "TMP=$fixtureTemp" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: '${{ steps.runtime.outputs.node }}'}
+      - run: node tools/stdio-smoke.mjs
+  windows-node-lock-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.tests == ''
+    name: Windows Server / Node exclusive-open information only
+    runs-on: windows-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(inputs.node == 'floor' && '["floor"]' || inputs.node == '24.x' && '["24.x"]' || '["floor","24.x"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - name: Check method checkout line endings
+        shell: pwsh
+        run: |
+          $entries = git ls-files --eol -- methodology method-manifest.json method-library-inventory.json experiment-manifest.json reviewing-text-experiment-manifest.json workspace-init-experiment-manifest.json workspace-layout.json context-declaration.json course-layout.json templates examples/delivery-fixture vendor/init-basis/basis.mjs vendor/init-basis/context.mjs vendor/init-basis/driver.mjs vendor/init-basis/examples/markers.json vendor/init-basis/test/basis.test.mjs vendor/init-basis/test/platform.mjs vendor/init-basis/test/vectors.json vendor/init-basis/test/context-vectors.json vendor/init-basis/test/windows.test.mjs LICENSE vendor/init-basis/NOTICE .gitattributes .gitignore .pii-allowlist
+          if ($LASTEXITCODE -ne 0 -or -not $entries -or ($entries | Where-Object { $_ -notmatch '\bw/(lf|none)\s' })) { throw 'Method checkout line endings are not LF.' }
+      - name: Read the Node floor from package.json
+        id: runtime
+        shell: pwsh
+        run: |
+          $floor = node tools/node-floor.mjs
+          $runtime = if ('${{ matrix.node }}' -eq 'floor') { $floor } else { '${{ matrix.node }}' }
+          "node=$runtime" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: '${{ steps.runtime.outputs.node }}', cache: npm}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Record experimental UV_FS_O_EXLOCK observations without enabling it
+        shell: pwsh
+        run: node tools/windows-lock-probe.mjs | Tee-Object -FilePath windows-lock-probe.jsonl
+      - name: Preserve information only; this is no support or release gate
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: {name: 'windows-lock-probe-${{ matrix.node }}', path: windows-lock-probe.jsonl, if-no-files-found: warn}

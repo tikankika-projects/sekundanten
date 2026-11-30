@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "release": "fixture-1",
+  "purpose": "test-fixture",
+  "source": "Fabricated test content; not educational methodology.",
+  "foundation": "foundation",
+  "entry": "entry",
+  "surfaces": {
+    "instructions": "Software test fixture. Discover support, then prepare an identifier using the returned release identity.",
+    "discoverDescription": "Discover this release and its available method bundles. No learner content is needed.",
+    "prepareDescription": "Prepare a declared method bundle with its dependencies using an identifier and release identity."
+  },
+  "texts": [
+    {
+      "id": "foundation",
+      "role": "foundation",
+      "path": "foundation.md",
+      "version": "1.0.0",
+      "sourceSha256": "7adb3659c8d6f1ea761fb2a034e294ad8f65c1e12e4e30410d2b7a1e4c06e935",
+      "delivery": "ready",
+      "dependencies": [],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ]
+    },
+    {
+      "id": "entry",
+      "role": "entry",
+      "path": "entry.md",
+      "version": "1.0.0",
+      "sourceSha256": "64f49958c946decc24697e576c874a4d4a4f78d2cd9506e86a070809ed9cd382",
+      "delivery": "ready",
+      "dependencies": [],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ]
+    },
+    {
+      "id": "parent",
+      "role": "parent",
+      "path": "parent.md",
+      "version": "1.0.0",
+      "sourceSha256": "514079edaa3ba90948e33e3b45bb878fe98b4bee40639d1e59f5bffa0206f8d7",
+      "delivery": "ready",
+      "dependencies": [
+        "foundation"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "Fabricated delivery test only."
+    },
+    {
+      "id": "part",
+      "role": "part",
+      "path": "part.md",
+      "version": "1.0.0",
+      "sourceSha256": "315e348b70724eaf84ab42953f068f911ae78b7e774f02fb48529d02de0d5820",
+      "delivery": "ready",
+      "dependencies": [
+        "parent"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "Fabricated delivery test only."
+    },
+    {
+      "id": "blocked",
+      "role": "part",
+      "path": "blocked.md",
+      "version": "1.0.0",
+      "sourceSha256": "dfa6b05f57aecdf827906d067bad31f0646d55e3eeb5a8f5754ba6903ecf598e",
+      "delivery": "blocked",
+      "reason": "Record support is not implemented.",
+      "dependencies": [
+        "parent"
+      ],
+      "requires": [],
+      "optionalCapabilities": [],
+      "stripSections": [
+        "State"
+      ],
+      "situation": "Fabricated delivery test only."
+    }
+  ]
+}

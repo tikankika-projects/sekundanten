@@ -1,0 +1,18 @@
+node_modules/
+dist/
+artifacts/
+.DS_Store
+*.log
+.diagnostics/
+.env
+.env.*
+
+# Local experiment inputs, diagnostics and generated evidence
+.dev-local/
+
+# Local Claude settings
+.claude/
+# Local Claude instructions
+CLAUDE.md
+# Local MCP configuration
+.mcp.json

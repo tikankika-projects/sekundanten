@@ -1,0 +1,501 @@
+{
+  "components": [
+    {
+      "id": "courses",
+      "label": "Kurser",
+      "kind": "courses",
+      "folder": "kurser",
+      "scope": {
+        "ref": "scope:workspace",
+        "kind": "workspace"
+      },
+      "presentation": [
+        "tree"
+      ],
+      "operations": [],
+      "state": "present",
+      "stateLabel": {
+        "sv": "Mappen finns",
+        "en": "Folder present"
+      },
+      "links": [
+        {
+          "rel": "folder",
+          "ref": "sek-entry:a3Vyc2Vy"
+        }
+      ]
+    },
+    {
+      "id": "templates",
+      "label": "Mallar",
+      "kind": "templates",
+      "folder": "mallar",
+      "scope": {
+        "ref": "scope:workspace",
+        "kind": "workspace"
+      },
+      "presentation": [
+        "tree"
+      ],
+      "operations": [],
+      "state": "present",
+      "stateLabel": {
+        "sv": "Mappen finns",
+        "en": "Folder present"
+      },
+      "links": [
+        {
+          "rel": "folder",
+          "ref": "sek-entry:bWFsbGFy"
+        }
+      ]
+    },
+    {
+      "id": "portfolio",
+      "label": "Portfolio",
+      "kind": "portfolio",
+      "folder": "portfolio",
+      "scope": {
+        "ref": "scope:workspace",
+        "kind": "workspace"
+      },
+      "presentation": [
+        "tree"
+      ],
+      "operations": [],
+      "state": "present",
+      "stateLabel": {
+        "sv": "Mappen finns",
+        "en": "Folder present"
+      },
+      "links": [
+        {
+          "rel": "folder",
+          "ref": "sek-entry:cG9ydGZvbGlv"
+        }
+      ]
+    },
+    {
+      "id": "own",
+      "label": "Eget material",
+      "kind": "own",
+      "folder": "Eget material",
+      "scope": {
+        "ref": "scope:workspace",
+        "kind": "workspace"
+      },
+      "presentation": [
+        "tree"
+      ],
+      "operations": [],
+      "state": "present",
+      "stateLabel": {
+        "sv": "Mappen finns",
+        "en": "Folder present"
+      },
+      "links": [
+        {
+          "rel": "folder",
+          "ref": "sek-entry:RWdldCBtYXRlcmlhbA"
+        }
+      ]
+    },
+    {
+      "id": "inbox",
+      "label": "Osorterat",
+      "kind": "inbox",
+      "folder": "Osorterat",
+      "scope": {
+        "ref": "scope:workspace",
+        "kind": "workspace"
+      },
+      "presentation": [
+        "tree"
+      ],
+      "operations": [
+        {
+          "name": "material.add",
+          "label": "Lägg till material",
+          "tool": "material_add_sek"
+        }
+      ],
+      "addTarget": "sek-entry:T3NvcnRlcmF0",
+      "addScopes": [],
+      "state": "present",
+      "stateLabel": {
+        "sv": "Mappen finns",
+        "en": "Folder present"
+      },
+      "links": [
+        {
+          "rel": "folder",
+          "ref": "sek-entry:T3NvcnRlcmF0"
+        }
+      ],
+      "accepts": [
+        "text/plain",
+        "text/markdown",
+        "text/csv",
+        "text/tab-separated-values",
+        "text/html",
+        "application/json",
+        "application/pdf",
+        "application/octet-stream",
+        "application/xml",
+        "application/yaml",
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/svg+xml"
+      ],
+      "addLimit": 1048576,
+      "createNames": "derived",
+      "addedFiles": {
+        "reader": "file_read_sek",
+        "nativeOwnWork": false,
+        "origin": "unknown"
+      }
+    },
+    {
+      "id": "context",
+      "kind": "context",
+      "label": "Min riktning",
+      "folder": "min-riktning",
+      "documents": [
+        {
+          "id": "context",
+          "label": "Mitt sammanhang",
+          "kind": "riktning-kontext",
+          "required": true,
+          "approvalRequired": false,
+          "present": false,
+          "approved": null
+        },
+        {
+          "id": "statement",
+          "label": "Mitt manifest",
+          "kind": "manifest",
+          "required": true,
+          "approvalRequired": true,
+          "present": false,
+          "approved": null
+        }
+      ],
+      "guide": [
+        {
+          "text": {
+            "sv": "Gå igenom din riktning",
+            "en": "Review your direction"
+          },
+          "actionName": "support_prepare"
+        }
+      ],
+      "actions": [
+        {
+          "name": "support_prepare",
+          "kind": "operation",
+          "label": {
+            "sv": "Gå igenom din riktning",
+            "en": "Review your direction"
+          },
+          "tool": "support_prepare",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "releaseIdentity": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "required": [
+              "id",
+              "releaseIdentity"
+            ],
+            "additionalProperties": false
+          },
+          "args": {
+            "id": "setting-direction",
+            "releaseIdentity": "e6a4892ac97dd657e9989760656c56abaa04eb0e3905e5e3568fbe26f685d50f"
+          }
+        }
+      ],
+      "state": "present",
+      "stateLabel": {
+        "sv": "Mappen finns",
+        "en": "Folder present"
+      },
+      "links": [
+        {
+          "rel": "folder",
+          "ref": "sek-entry:bWluLXJpa3RuaW5n"
+        }
+      ],
+      "scope": {
+        "ref": "scope:workspace",
+        "kind": "workspace"
+      },
+      "presentation": [
+        "tree"
+      ],
+      "completeness": {
+        "state": "not_started",
+        "missing": [
+          "document:context",
+          "document:statement",
+          "approved:statement"
+        ]
+      }
+    },
+    {
+      "kind": "methods",
+      "id": "methods",
+      "label": "Teori",
+      "scope": {
+        "ref": "scope:methods",
+        "kind": "methods"
+      },
+      "releaseIdentity": "e6a4892ac97dd657e9989760656c56abaa04eb0e3905e5e3568fbe26f685d50f",
+      "items": [
+        {
+          "id": "foundation",
+          "label": "foundation",
+          "version": "1.0.0"
+        },
+        {
+          "id": "entry",
+          "label": "entry",
+          "version": "1.0.0"
+        },
+        {
+          "id": "parent",
+          "label": "parent",
+          "version": "1.0.0"
+        },
+        {
+          "id": "part",
+          "label": "part",
+          "version": "1.0.0",
+          "group": "parent"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "tree.list",
+      "kind": "read",
+      "label": {
+        "sv": "Visa mappar och filer",
+        "en": "Show folders and files"
+      },
+      "tool": "workspace_tree_sek",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "under": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "additionalProperties": false
+      },
+      "args": {
+        "scope": "scope:workspace"
+      }
+    },
+    {
+      "name": "file.read",
+      "kind": "read",
+      "label": {
+        "sv": "Läs en fil",
+        "en": "Read a file"
+      },
+      "tool": "file_read_sek",
+      "aliases": [
+        "workspace_file_sek"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "range": {
+            "type": "object",
+            "properties": {
+              "offset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "length": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1048576
+              }
+            },
+            "required": [
+              "offset",
+              "length"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "method.read",
+      "kind": "operation",
+      "label": {
+        "sv": "Läs metodstöd och logga leveransen",
+        "en": "Read method support and log the delivery"
+      },
+      "tool": "method_read_sek",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "releaseIdentity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id",
+          "releaseIdentity"
+        ],
+        "additionalProperties": false
+      },
+      "args": {
+        "releaseIdentity": "e6a4892ac97dd657e9989760656c56abaa04eb0e3905e5e3568fbe26f685d50f"
+      }
+    }
+  ],
+  "operations": [
+    {
+      "ref": "scope:workspace",
+      "operations": [
+        {
+          "name": "init_workspace_sek",
+          "label": "Välj eller anslut en mapp",
+          "args": {}
+        },
+        {
+          "name": "upgrade_workspace_sek",
+          "label": "Lägg till Osorterat",
+          "args": {}
+        },
+        {
+          "name": "tree.list",
+          "label": "Visa mappar och filer",
+          "tool": "workspace_tree_sek"
+        },
+        {
+          "name": "file.read",
+          "label": "Läs en fil",
+          "tool": "file_read_sek",
+          "aliases": [
+            "workspace_file_sek"
+          ]
+        },
+        {
+          "name": "support_discover",
+          "label": "Börja med Sekundanten",
+          "args": {}
+        },
+        {
+          "name": "support_prepare",
+          "label": "Hämta metodstöd"
+        },
+        {
+          "name": "lookup",
+          "label": "Kontrollera en materialimport",
+          "tool": "operation_lookup_sek"
+        },
+        {
+          "name": "sekundanten_start",
+          "label": "Vad kan jag göra?",
+          "args": {}
+        },
+        {
+          "name": "init_context_sek",
+          "label": "Min riktning"
+        },
+        {
+          "name": "init_course",
+          "label": "Skapa en kurs"
+        },
+        {
+          "name": "own_work_describe",
+          "label": "Visa mitt material"
+        },
+        {
+          "name": "own_work_list",
+          "label": "Lista mitt material"
+        },
+        {
+          "name": "own_work_read",
+          "label": "Läs mitt material"
+        },
+        {
+          "name": "own_work_create",
+          "label": "Spara en ny text"
+        },
+        {
+          "name": "own_work_commit",
+          "label": "Spara mina ändringar"
+        },
+        {
+          "name": "own_work_operation_read",
+          "label": "Kontrollera en sparning"
+        },
+        {
+          "name": "own_work_operation_recover",
+          "label": "Slutför en sparning"
+        }
+      ]
+    },
+    {
+      "ref": "scope:methods",
+      "operations": [
+        {
+          "name": "method.read",
+          "label": "Läs",
+          "tool": "method_read_sek"
+        }
+      ]
+    }
+  ]
+}

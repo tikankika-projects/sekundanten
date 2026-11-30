@@ -1,0 +1,553 @@
+{
+  "version": "0.0.18",
+  "cases": [
+    {
+      "id": "complete-open-data",
+      "valid": true,
+      "value": {
+        "declareAmendment": "0.0.18",
+        "serviceMode": "ordinary",
+        "service": "fabricated-a",
+        "serviceName": {
+          "en": "Fabricated wording."
+        },
+        "language": "en",
+        "personLanguage": null,
+        "personTexts": {
+          "codes": {
+            "FABRICATED": {
+              "en": "Fabricated wording."
+            }
+          }
+        },
+        "route": "teacher",
+        "gate": {
+          "running": null
+        },
+        "scopes": [
+          {
+            "ref": "issued:scope",
+            "kind": "fabricated-scope",
+            "listing": {
+              "order": null
+            },
+            "actions": [
+              {
+                "name": "fabricated-action",
+                "kind": "operation",
+                "label": {
+                  "en": "Fabricated wording."
+                },
+                "tool": "fabricated_tool",
+                "inputSchema": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^fabricated": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "effectClass": "recorded-read",
+                "args": {
+                  "ref": "issued:target"
+                }
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "id": "fabricated-component",
+            "kind": "fabricated-kind",
+            "label": {
+              "en": "Fabricated wording."
+            },
+            "scope": {
+              "kind": "fabricated-scope",
+              "ref": "issued:scope"
+            },
+            "operations": [],
+            "actions": [
+              {
+                "name": "fabricated-action",
+                "kind": "operation",
+                "label": {
+                  "en": "Fabricated wording."
+                },
+                "tool": "fabricated_tool",
+                "inputSchema": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^fabricated": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "effectClass": "recorded-read",
+                "args": {
+                  "ref": "issued:target"
+                }
+              }
+            ],
+            "state": "fabricated-state",
+            "stateLabel": {
+              "en": "Fabricated wording."
+            },
+            "presentation": [
+              "table",
+              "fabricated-unknown-hint"
+            ],
+            "details": {
+              "arbitrary": [
+                "Fabricated",
+                {
+                  "value": 7
+                }
+              ]
+            }
+          }
+        ],
+        "navigation": {
+          "items": [],
+          "order": null
+        },
+        "catalogue": {
+          "complete": true,
+          "nextCursor": null
+        },
+        "description": {
+          "en": "Fabricated wording."
+        },
+        "dataLocationText": {
+          "en": "Fabricated wording."
+        },
+        "authenticationText": {
+          "en": "Fabricated wording."
+        },
+        "summary": {
+          "en": "Fabricated wording."
+        },
+        "actions": [
+          {
+            "name": "fabricated-action",
+            "kind": "operation",
+            "label": {
+              "en": "Fabricated wording."
+            },
+            "tool": "fabricated_tool",
+            "inputSchema": {
+              "type": "object",
+              "patternProperties": {
+                "^fabricated": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "effectClass": "recorded-read",
+            "args": {
+              "ref": "issued:target"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "mode-missing",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "serviceMode"
+          ],
+          "remove": true
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "mode-malformed",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "serviceMode"
+          ],
+          "value": "fabricated-unsupported"
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "wrong-version",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "declareAmendment"
+          ],
+          "value": "0.0.19"
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "bad-gate",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "gate",
+            "running"
+          ],
+          "value": "false"
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "bad-scoped-label",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "scopes",
+            0,
+            "actions",
+            0,
+            "label",
+            "en"
+          ],
+          "value": 7
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "bad-scoped-input-schema",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "scopes",
+            0,
+            "actions",
+            0,
+            "inputSchema"
+          ],
+          "value": true
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "bad-component-effect",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "components",
+            0,
+            "actions",
+            0,
+            "effectClass"
+          ],
+          "value": "fabricated-unsupported"
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "effect-on-read",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "actions",
+            0,
+            "kind"
+          ],
+          "value": "read"
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "replay-without-id",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "actions",
+            0,
+            "effectClass"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "actions",
+            0,
+            "kind"
+          ],
+          "value": "replay"
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "bad-navigation",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "navigation",
+            "order"
+          ],
+          "value": 7
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "bad-text-inventory",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "personTexts",
+            "codes",
+            "FABRICATED"
+          ],
+          "value": 7
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "bad-presentation",
+      "valid": false,
+      "patches": [
+        {
+          "path": [
+            "components",
+            0,
+            "presentation"
+          ],
+          "value": "table"
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "future-field-and-missing-hint",
+      "valid": true,
+      "patches": [
+        {
+          "path": [
+            "serviceMode"
+          ],
+          "value": "experimental"
+        },
+        {
+          "path": [
+            "scopes",
+            0,
+            "actions",
+            0,
+            "effectClass"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "components",
+            0,
+            "actions",
+            0,
+            "effectClass"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "actions",
+            0,
+            "effectClass"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "futureEnvelope"
+          ],
+          "value": {
+            "arbitrary": true
+          }
+        }
+      ],
+      "base": "complete-open-data"
+    },
+    {
+      "id": "declared-operation-id-property",
+      "valid": true,
+      "base": "complete-open-data",
+      "patches": [
+        {
+          "path": [
+            "actions",
+            0,
+            "operationIdField"
+          ],
+          "value": "operation_id"
+        },
+        {
+          "path": [
+            "actions",
+            0,
+            "inputSchema",
+            "properties"
+          ],
+          "value": {
+            "operation_id": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "bad-operation-id-field-type",
+      "valid": false,
+      "base": "complete-open-data",
+      "patches": [
+        {
+          "path": [
+            "actions",
+            0,
+            "operationIdField"
+          ],
+          "value": 7
+        }
+      ]
+    },
+    {
+      "id": "operation-id-on-read",
+      "valid": false,
+      "base": "complete-open-data",
+      "patches": [
+        {
+          "path": [
+            "actions",
+            0,
+            "effectClass"
+          ],
+          "remove": true
+        },
+        {
+          "path": [
+            "actions",
+            0,
+            "kind"
+          ],
+          "value": "read"
+        },
+        {
+          "path": [
+            "actions",
+            0,
+            "operationIdField"
+          ],
+          "value": "operation_id"
+        }
+      ]
+    },
+    {
+      "id": "table-encoding",
+      "schemaPath": "#/$defs/componentRead",
+      "valid": true,
+      "value": {
+        "componentId": "issued:component",
+        "scopeRef": "issued:scope",
+        "format": "table",
+        "content": {
+          "columns": [
+            "Fabricated column"
+          ],
+          "rows": [
+            [
+              7
+            ]
+          ]
+        },
+        "revision": "fabricated-revision"
+      }
+    },
+    {
+      "id": "table-columns-not-labels",
+      "schemaPath": "#/$defs/componentRead",
+      "valid": false,
+      "value": {
+        "componentId": "issued:component",
+        "scopeRef": "issued:scope",
+        "format": "table",
+        "content": {
+          "columns": [
+            7
+          ],
+          "rows": [
+            [
+              7
+            ]
+          ]
+        },
+        "revision": "fabricated-revision"
+      }
+    },
+    {
+      "id": "generic-open-content",
+      "schemaPath": "#/$defs/componentRead",
+      "valid": true,
+      "value": {
+        "componentId": "issued:component",
+        "scopeRef": "issued:scope",
+        "format": "fabricated-future-format",
+        "content": {
+          "arbitrary": [
+            7,
+            {
+              "anything": true
+            }
+          ]
+        },
+        "revision": "fabricated-revision"
+      }
+    },
+    {
+      "id": "open-userinfo-user",
+      "schemaPath": "#/$defs/open",
+      "valid": false,
+      "value": {
+        "nova": "https://fabricated@nova.example.invalid/?ref=issued:location"
+      }
+    },
+    {
+      "id": "open-userinfo-password",
+      "schemaPath": "#/$defs/open",
+      "valid": false,
+      "value": {
+        "nova": "https://fabricated:secret@nova.example.invalid/?ref=issued:location"
+      }
+    },
+    {
+      "id": "open-userinfo-empty",
+      "schemaPath": "#/$defs/open",
+      "valid": false,
+      "value": {
+        "nova": "https://@nova.example.invalid/?ref=issued:location"
+      }
+    }
+  ]
+}

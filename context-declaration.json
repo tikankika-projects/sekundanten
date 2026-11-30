@@ -1,0 +1,52 @@
+{
+  "component": {
+    "id": "context",
+    "kind": "context",
+    "label": "Min riktning",
+    "folder": "min-riktning"
+  },
+  "documents": [
+    {
+      "id": "context",
+      "label": "Mitt sammanhang",
+      "kind": "riktning-kontext",
+      "path": "min-riktning/kontext.md",
+      "template": "mallar/kontext.md",
+      "required": true,
+      "approvalRequired": false
+    },
+    {
+      "id": "statement",
+      "label": "Mitt manifest",
+      "kind": "manifest",
+      "path": "min-riktning/manifest.md",
+      "template": "mallar/manifest.md",
+      "required": true,
+      "approvalRequired": true
+    }
+  ],
+  "routePresentation": {
+    "routes": [
+      "claude"
+    ],
+    "label": {
+      "sv": "Gå igenom din riktning",
+      "en": "Review your direction"
+    },
+    "args": {
+      "id": "setting-direction"
+    }
+  },
+  "creationPolicy": {
+    "trigger": "missing-required",
+    "include": "all-missing"
+  },
+  "approvalPolicy": {
+    "missing": "pending",
+    "nonBoolean": "pending",
+    "error": "unknown"
+  },
+  "presencePolicy": {
+    "unreadableInDescribe": "missing"
+  }
+}

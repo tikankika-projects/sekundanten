@@ -1,0 +1,26 @@
+* text=auto
+*.ts text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+# Hashed payloads use -text so Git preserves their committed bytes without conversion.
+methodology/** -text
+method-manifest.json -text
+experiment-manifest.json -text
+reviewing-text-experiment-manifest.json -text
+workspace-init-experiment-manifest.json -text
+workspace-layout.json -text
+context-declaration.json -text
+course-layout.json -text
+method-library-inventory.json -text
+templates/** text eol=lf
+LICENSE text eol=lf
+vendor/init-basis/NOTICE text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.pii-allowlist text eol=lf
