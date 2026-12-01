@@ -1,6 +1,6 @@
 {
   "name": "sekundanten",
-  "version": "0.0.32",
+  "version": "0.0.33",
   "private": true,
   "type": "module",
   "description": "Local MCP method delivery for Sekundanten",
@@ -35,6 +35,7 @@
   "overrides": {
     "external-editor": {
       "tmp": "^0.2.6"
-    }
+    },
+    "cross-spawn": "^7.1.0"
   }
 }

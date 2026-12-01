@@ -2,6 +2,12 @@
 
 All notable changes to Sekundanten are recorded here. “Box” names the read-only connection to your local folder.
 
+## [0.0.33] - 2026-12-01
+
+- The runtime dependency `cross-spawn` is updated to 7.1 to close a security advisory. Only the MCP SDK's client part uses it, and Sekundanten does not load that part; the program's behaviour is unchanged.
+- The [installation guide](docs/INSTALL.md) now states the route status near the top, says that double-clicking the file does not install it, and marks both update-only steps. The README explains why 24 method bodies are available although there are 23 method texts.
+- The last full Windows 11 Home run was of the 0.0.30 code: 2,817 tests, 2,610 passed, 3 failed, 204 skipped and 0 cancelled; basis: 448 tests, 0 failed and 93 skipped. Version 0.0.33 has not been run on Windows; these earlier results do not establish bundle or client readiness.
+
 ## [0.0.32] - 2026-11-30
 
 - Installation files are `sekundanten-0.0.32-macos-test.mcpb` for macOS and `sekundanten-0.0.32-windows-test.mcpb` for Windows, both test versions with Developer mode ticked by default; the macOS file now carries its platform and test label.

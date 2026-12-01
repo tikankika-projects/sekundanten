@@ -1,6 +1,6 @@
 # Sekundanten
 
-## For teachers and pupils: install version 0.0.32
+## For teachers and pupils: install version 0.0.33
 
 From [“What Sekundanten Is For” in `methodology/foundation.md`](methodology/foundation.md#what-sekundanten-is-for):
 
@@ -32,7 +32,7 @@ Sekundanten is a trial version below 0.1.0. Automated checks exercise method del
 
 The full Windows 11 run of 0.0.29 on 26 November 2026 had four failures: three involving long or temporary-shaped course folder names in `course-own-work`, and one involving a course name of 64 emoji. 0.0.29 was not released. Both test files passed when run alone. An earlier full Windows 11 run of 0.0.30 code, before the test corrections, had 36 failures among 2,793 tests: 24 in packaging, nine in usage logging and three recurring course failures. The packaging fixtures now retain npm's original cache location while isolating service usage data. Usage tests now assert Windows paths, pointer placement, held-directory rename refusal and the separate usage folder's creation and timing.
 
-A later full Windows 11 Home run under a standard account, without Python, of the 0.0.30 code (unchanged in 0.0.31) with the test corrections had 2,817 tests: 2,610 passed, 3 failed, 204 skipped and 0 cancelled; the basis suite had 448 tests, 0 failed and 93 skipped. The failures were the recurring `course-own-work` cases. That file passed when run alone (88 tests, 0 failed). The three failing cases concern course folder names on Windows, as in 0.0.29. It is not yet known whether the cause is in the tests or in Sekundanten. Until this is settled, use a short, ordinary course name on Windows and report a refusal in an issue. This is test-suite evidence for that code only and does not establish bundle or client readiness. Version 0.0.32 has not been run on Windows.
+A later full Windows 11 Home run under a standard account, without Python, of the 0.0.30 code (unchanged in 0.0.31) with the test corrections had 2,817 tests: 2,610 passed, 3 failed, 204 skipped and 0 cancelled; the basis suite had 448 tests, 0 failed and 93 skipped. The failures were the recurring `course-own-work` cases. That file passed when run alone (88 tests, 0 failed). The three failing cases concern course folder names on Windows, as in 0.0.29. It is not yet known whether the cause is in the tests or in Sekundanten. Until this is settled, use a short, ordinary course name on Windows and report a refusal in an issue. This is test-suite evidence for that code only and does not establish bundle or client readiness. Version 0.0.33 has not been run on Windows.
 
 | Route | Recorded tests on macOS and Windows |
 | --- | --- |
@@ -43,7 +43,7 @@ Earlier observations without both a full version and a date are not counted in t
 
 ### Claude Desktop bundles on macOS and Windows
 
-The release can provide one installation file per platform: `sekundanten-0.0.32-macos-test.mcpb` for macOS and `sekundanten-0.0.32-windows-test.mcpb` for Windows. Both are test versions with Developer mode ticked by default. If a release has no attached installation file, ask your teacher to use the [GitHub source installation](#developer-installation-from-github).
+The release can provide one installation file per platform: `sekundanten-0.0.33-macos-test.mcpb` for macOS and `sekundanten-0.0.33-windows-test.mcpb` for Windows. Both are test versions with Developer mode ticked by default. If a release has no attached installation file, ask your teacher to use the [GitHub source installation](#developer-installation-from-github).
 
 See the [installation guide](docs/INSTALL.md) for the full steps, including the checksum and the current Desktop settings. Linux users use the [source installation](#developer-installation-from-github); Claude Desktop is unavailable on Linux.
 
@@ -51,11 +51,11 @@ See the [installation guide](docs/INSTALL.md) for the full steps, including the 
 2. If you are updating: on Windows, first copy elsewhere any old usage-log files you want to keep: the `usage-….jsonl` files in the `logs` folder under your state folder (by default `%USERPROFILE%\.local\state\sekundanten\logs`) and its subfolders, and `usage-export.jsonl` if there is one. Sekundanten may delete them at its first start without copying them.
 3. Open **Settings → Desktop app → Extensions → Manage**. If you are updating, uninstall the earlier Sekundanten extension, because installing over it can leave the old version running without a message. Drag the file onto **“Drag .MCPB or .DXT files here to install”** and click **Install**. The Plugins page does not install `.mcpb` files. Both files are unsigned, so Desktop shows a publisher warning.
 4. Read the usage-log warning. **Developer mode starts ticked** in this test version: it keeps a local log of tool use and kinds of document change, without what you write or file names. Nothing is sent automatically. Untick it if you do not want this log.
-5. Quit Desktop completely and reopen it: on Windows use the tray icon → **Quit** (closing the window is not enough); on macOS choose **Quit** from the Claude menu or press **Command-Q**. Open a new chat and ask **“Start Sekundanten and tell me its version.”** Check that it says **0.0.32** and explains the logging choice. Then choose your study folder on the computer’s own disk.
+5. Quit Desktop completely and reopen it: on Windows use the tray icon → **Quit** (closing the window is not enough); on macOS choose **Quit** from the Claude menu or press **Command-Q**. Open a new chat and ask **“Start Sekundanten and tell me its version.”** Check that it says **0.0.33** and explains the logging choice. Then choose your study folder on the computer’s own disk.
 
 ### Method texts in this release
 
-Sekundanten has 36 method files; the AI can receive the bodies of 24 of them. The other 12 are component declarations: a request for one delivers the method texts it names, without the declaration body. Each keeps its own version and status, such as draft. Method-text versions are separate from the software version.
+Sekundanten has 36 method files; the AI can receive the bodies of 24 of them: the 23 method texts and one component, Reviewing and reworking a text. The other 12 are component declarations: a request for one delivers the method texts it names, without the declaration body. Each keeps its own version and status, such as draft. Method-text versions are separate from the software version.
 
 ### Data and privacy
 
@@ -99,7 +99,7 @@ Clone the repository and build it with the following steps. Read the [usage-log 
 2. On Windows, before you install or first start the new version, copy elsewhere any old usage-log files you want to keep: the `usage-….jsonl` files in the `logs` folder under your state folder (by default `%USERPROFILE%\.local\state\sekundanten\logs`) and its subfolders, and `usage-export.jsonl` if there is one. Sekundanten may delete them at its first start without copying them. Clone the repository and build it:
 
    ```sh
-   git clone --branch v0.0.32 https://github.com/tikankika-projects/sekundanten.git sekundanten
+   git clone --branch v0.0.33 https://github.com/tikankika-projects/sekundanten.git sekundanten
    cd sekundanten
    npm ci --ignore-scripts
    npm run build
@@ -129,7 +129,7 @@ Clone the repository and build it with the following steps. Read the [usage-log 
 
    If your entry is still named `sek`, remove it after adding `Sekundanten`, keeping every other connector. In your own local AI-client entry, remove an installation-local `--log-dir` and the following folder path; diagnostics then use `logs` under the resolved state folder. Shell, bridge and box launches still need an explicit external diagnostics directory. On Windows, follow the log-copy step above before you install or first start the new version. Keep the [warning about supplied log folders](#usage-log-in-developer-mode) in mind. On macOS and Linux, the state default changed in 0.0.11, which was not released separately. If you are upgrading from 0.0.10 or earlier and want to keep the former `~/.local/state/sekundanten` state folder, set `SEKUNDANTEN_STATE_DIR` to its full path as explained below. From 0.0.12 on, including 0.0.16 and 0.0.20, no state-setting change is needed. The Windows state default is unchanged. Keep using your study folder unless Sekundanten says at start that it uses an earlier save-record format. Only then set up a new folder and copy your material into it; leave old internal records and markers behind. There is no conversion or migration of earlier save history. Keep the old folder until you have checked the copies. Follow the [upgrade procedure](docs/TRIAL.md#upgrading-a-study-folder-from-an-earlier-release) for an existing clone or ZIP installation.
 
-4. Start the client again, open a new chat and ask the AI to call `sekundanten_start`; check that `server.version` is `0.0.32`. The AI is instructed to tell you Sekundanten is a test version and help you choose your folder. Keep any other entries in your client's settings.
+4. Start the client again, open a new chat and ask the AI to call `sekundanten_start`; check that `server.version` is `0.0.33`. The AI is instructed to tell you Sekundanten is a test version and help you choose your folder. Keep any other entries in your client's settings.
 
 5. After upgrading Sekundanten in Claude Desktop, if the chat says a tool does not exist, open **Settings → Connectors → Sekundanten**. Set each tool group to **Needs approval**, then back to **Always allow**, and start a new chat. This brought the 9 hidden tools back in the upgrade trial.
 
@@ -139,7 +139,7 @@ Windows support is still being tested. Follow the [Windows set-up guide](docs/WI
 
 On macOS and Linux, the state folder is `$XDG_CONFIG_HOME/sekundanten` when XDG_CONFIG_HOME is set, otherwise `~/.config/sekundanten`. On Windows it remains `%USERPROFILE%\.local\state\sekundanten`. `SEKUNDANTEN_STATE_DIR` overrides either default. Since 0.0.12 (including the changes from 0.0.11, which was not released separately), Sekundanten uses this macOS/Linux default without an override and ignores the old `~/.local/state/sekundanten` folder: it reads and moves nothing there. The advice to set an override to keep that old folder applies to upgrades from 0.0.10 or earlier; from 0.0.12 on, including 0.0.16 and 0.0.20, no state-setting change is needed. A fresh state folder has no remembered parent or workspace, so choose them again. Keep the same resolved state folder on every connection that uses the workspace.
 
-See [Known limitations in 0.0.32](docs/TRIAL.md#known-limitations-in-0032) for remembered folder connections, save IDs and full folder paths. Save journals use text-free format 2 and current route evidence. Keep using your study folder unless Sekundanten says at start that it uses an earlier save-record format; only then create a new folder and copy your material, leaving old internal records behind. Earlier save history is not migrated or promised available. Keep the old folder while checking your copies. Replays never recreate deleted files.
+See [Known limitations in 0.0.33](docs/TRIAL.md#known-limitations-in-0033) for remembered folder connections, save IDs and full folder paths. Save journals use text-free format 2 and current route evidence. Keep using your study folder unless Sekundanten says at start that it uses an earlier save-record format; only then create a new folder and copy your material, leaving old internal records behind. Earlier save history is not migrated or promised available. Keep the old folder while checking your copies. Replays never recreate deleted files.
 
 ### What the server does
 
