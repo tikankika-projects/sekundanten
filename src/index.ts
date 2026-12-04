@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-import { BoxUsage } from './usage-box.js';
-import { UsageSession, UsageStore, expireUsage, type UsageEnd } from './usage-log.js';
-import { serviceConfiguration } from './service-config.js';
+import { UsageStore, cleanUpLegacyUsage, type UsageEnd } from './usage-log.js';
+import { openUsageLog } from './vendor/usage-log/src/usage-log.js';
+import { usageLogSettings } from './usage-log-settings.js';
+import type { UsageLogConnection } from './usage-observer.js';
+import { serviceConfiguration, readOnlyConfiguration } from './service-config.js';
 import { nativePath, unsupportedDrive } from './platform.js';
 import { driveUnsupported } from './person-texts.js';
 import { randomUUID } from "node:crypto";
@@ -30,7 +32,7 @@ import { configureWriterLock } from './writer-lock.js';
 import { credentialRequired, validateShellCredential, shellCredentialRefusal, boxCredentialRefusal, callerBinding, type ConsumerRoute, type ConnectionMode } from './launch-route.js';
 
 /** EOF ends the host session, including outstanding confirmation requests. */
-async function connectStdio(server: { connect(transport: StdioTransport): Promise<void>; close(): Promise<void> }, usage?: UsageSession, maintainUsage?: () => Promise<void>) {
+async function connectStdio(server: { connect(transport: StdioTransport): Promise<void>; close(): Promise<void> }, usage?: UsageLogConnection, maintainUsage?: () => Promise<void>) {
   let ending = false;
   let maintenance: Promise<void> = Promise.resolve();
   let completeStartup: () => void = () => {};
@@ -42,7 +44,9 @@ async function connectStdio(server: { connect(transport: StdioTransport): Promis
       let timer: ReturnType<typeof setTimeout> | undefined;
       try { await Promise.race([maintenance, new Promise<void>(resolve => { timer = setTimeout(resolve, 1000); })]); }
       finally { if (timer) clearTimeout(timer); }
-      await server.close();
+      const shutdownStarted = performance.now();
+      try { await server.close(); }
+      finally { await usage?.log.shutdown(Math.max(0, 2000 - (performance.now() - shutdownStarted))); }
     }).catch(() => undefined).finally(() => process.exit(code));
   };
   const eof = () => end('closed');
@@ -67,7 +71,7 @@ try {
   await initialiseNodeLock();
   const { values } = parseArgs({
     options: {
-      "developer-mode": { type: "string" }, bundle: { type: "string" }, "log-dir": { type: "string" },
+      "developer-mode": { type: "string" }, "read-only": { type: "string" }, bundle: { type: "string" }, "log-dir": { type: "string" },
       experiment: { type: "string" }, source: { type: "string" },
       "source-origin": { type: "string" }, "workspace-parent": { type: "string" },
       mode: { type: "string", default: "local" },
@@ -91,6 +95,9 @@ try {
     throw new OwnWorkError('INCOMPATIBLE_OPTIONS');
   const route = values.route as ConsumerRoute, connectionMode = values['connection-mode'] as ConnectionMode;
   if (!['local', 'box'].includes(values.mode!)) throw new DeliveryError('INVALID_MODE', 'Choose local or box mode.');
+  const readOnly = readOnlyConfiguration(values['read-only']);
+  if (readOnly && (route !== 'shell' || values.mode !== 'local' || values.workspace !== undefined || values.experiment !== undefined || values['developer-mode'] === 'true'))
+    throw new OwnWorkError('INCOMPATIBLE_OPTIONS');
   const binding = callerBinding(route, values.mode as 'local' | 'box', clientLabel);
   const needsCredential = credentialRequired(route, values.mode as 'local' | 'box');
   const credentialRoots = needsCredential
@@ -156,7 +163,7 @@ try {
     if (phase && !['after_prepared', 'after_published', 'after_confirmed', 'after_refusal_recorded', 'after_refusal_renamed'].includes(phase)) throw new OwnWorkError('INVALID_TEST_FAULT');
     // The process stops at the named phase; after_refusal_renamed instead fails the step that follows it, the journal directory synchronisation.
     const store = await OwnWorkStore.connect(values.workspace!, phase ? current => { if (current !== phase) return; if (phase === 'after_refusal_renamed') throw new Error('TEST_FAULT'); process.exit(73); } : undefined, binding.caller);
-    const server = createOwnWorkServer(identity, store, actor as Actor, checkCredential);
+    const server = createOwnWorkServer(identity, store, actor as Actor, checkCredential, readOnly);
     server.server.oninitialized = () => binding.initialise(server.server.getClientVersion()?.name);
     await connectStdio(server);
   } else {
@@ -186,7 +193,7 @@ try {
         ...(workspace?.check.boundPath ? [workspace.check.boundPath] : [])];
     };
     if (init) {
-      const check = await Workspace.configure(root, init.config.layout, location => init.describe(location));
+      const check = await Workspace.configure(root, init.config.layout, location => init.describe(location), { readOnly });
       let previousPointer: string | undefined;
       const refreshOnce = async () => {
         const pointer = await init.readPointer();
@@ -266,13 +273,9 @@ try {
     try { diagnosticsReady = await canRecordDiagnostics(); }
     catch { /* Unavailable choice evidence defers diagnostics without refusing the service. */ }
     if (diagnosticsReady) await checkDiagnostics();
-    const boxSlot = mode === 'box'
-      ? new BoxUsage(stateDirectory(), processLogDirectory, parent => validateDiagnosticDirectory(parent, packageRoot, knownUsageRoots)) : undefined;
-    const boxUsage = configuration.serviceMode === 'developer' ? boxSlot : undefined;
     const knownUsageRoots = await knownRoots();
-    const boxParent = await boxSlot?.logParent();
     const windowsDefaultUsage = process.platform === 'win32' && values['log-dir'] === undefined;
-    const usageParent = boxParent ?? (values['log-dir'] === undefined ? defaultUsageParent(stateDirectory()) : logDirectory);
+    const usageParent = values['log-dir'] === undefined ? defaultUsageParent(stateDirectory()) : logDirectory;
     const usageDirectory = windowsDefaultUsage && usageParent ? join(usageParent, randomUUID()) : processLogDirectory;
     const checkUsage = async () => {
       if (!usageParent) throw Error('Usage location unavailable');
@@ -280,31 +283,31 @@ try {
       await validateDiagnosticDirectory(usageDirectory, packageRoot, await knownRoots());
       await validateDiagnosticDirectory(usageParent, packageRoot, await knownRoots());
     };
-    const usageStore = init && profile === undefined
-      ? new UsageStore(usageDirectory, usageParent ?? logDirectory,
-        async () => !!usageParent && (boxUsage ? boxUsage.permitted() : mode === 'local' && await init.hasRecordedWorkspaceChoice()), checkUsage) : undefined;
-    const usage = configuration.serviceMode === 'developer' && usageStore
-      ? new UsageSession(usageStore, route, '', identity.version) : undefined;
-    const usageExport = mode === 'local' && route === 'client' && connectionMode === 'local-stdio' ? usageStore : undefined;
+    const usageReady = async () => mode === 'local' && init !== undefined && profile === undefined && await init.hasRecordedWorkspaceChoice();
+    const usageLog: UsageLogConnection | undefined = mode === 'local' && route === 'client' && connectionMode === 'local-stdio' && init && profile === undefined
+      ? { log: await openUsageLog(usageLogSettings({ version: identity.version, stateDirectory: stateDirectory(),
+        ...(values['log-dir'] !== undefined ? { logDirectory: values['log-dir'] } : {}), developerMode: values['developer-mode'], mode,
+        check: async folder => {
+          await validateUsageLocation(folder);
+          await validateDiagnosticDirectory(folder, packageRoot, await knownRoots());
+        } })), ready: usageReady, endReason: 'unknown' } : undefined;
     const server = createServer(catalogue, diagnostics, identity, profile
-      ? { ...configuration, ...(usage ? { usage } : {}), ...(boxUsage ? { boxUsage } : {}), clientLabel, route, connectionMode, ...(refreshCredential ? { checkCredential: refreshCredential } : {}), profile: profile as ExperimentProfile, ...(selectedSource ? { selectedSource } : {}), ...(workspace ? { workspace } : {}) }
-      : { ...configuration, ...(usage ? { usage } : {}), ...(usageExport ? { usageExport } : {}), ...(boxUsage ? { boxUsage } : {}), clientLabel, route, connectionMode, ...(refreshCredential ? { checkCredential: refreshCredential } : {}), ...(workspace ? { workspace, addHashLimit } : {}) });
-    await connectStdio(server, usage, async () => {
+      ? { ...configuration, readOnly, clientLabel, route, connectionMode, ...(refreshCredential ? { checkCredential: refreshCredential } : {}), profile: profile as ExperimentProfile, ...(selectedSource ? { selectedSource } : {}), ...(workspace ? { workspace } : {}) }
+      : { ...configuration, readOnly, clientLabel, route, connectionMode, ...(refreshCredential ? { checkCredential: refreshCredential } : {}), ...(workspace ? { workspace, addHashLimit } : {}) }, usageLog);
+    await connectStdio(server, usageLog, async () => {
+      await usageLog?.log.maintain(await usageReady().catch(() => false));
       // Expiry applies even in ordinary mode. A missing parent remains absent, and a
       // durable refusal retries removal of all usage, independently of developer mode.
       // Any supplied --log-dir skips retirement, including the old parent or a
       // child of it. Other processes' supplied directories cannot be detected.
       if (windowsDefaultUsage && usageParent && init && profile === undefined) try {
         await checkUsage();
-        await new UsageStore(logDirectory, logDirectory, async () => false,
+        await new UsageStore(logDirectory, logDirectory,
           () => validateDiagnosticDirectory(logDirectory, packageRoot, knownUsageRoots)).retire();
       } catch { /* Usage-only relocation cleanup is best effort; diagnostics and pointers stay. */ }
-      try {
-        if (mode === 'box' && !boxParent) return;
-        const refused = !!boxSlot && await boxSlot.status() === 'refused';
-        if (usageStore) await (refused ? usageStore.remove() : usageStore.maintain());
-        else if (usageParent) await expireUsage(usageParent, refused, () => validateDiagnosticDirectory(usageParent, packageRoot, knownUsageRoots));
-      } catch { /* Startup usage maintenance is best effort, including choice-state checks. */ }
+      await cleanUpLegacyUsage({ parent: usageParent, directory: usageDirectory,
+        ...(mode === 'box' ? { boxStateDirectory: stateDirectory() } : {}) },
+        async folder => validateDiagnosticDirectory(folder, packageRoot, await knownRoots()));
     });
   }
 } catch (error) {

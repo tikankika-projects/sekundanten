@@ -107,7 +107,7 @@ export function importedMediaType(path: string, declaredType?: string) {
  */
 class ScopeAccess {
   private readonly guards = new Map<string, Identity>();
-  constructor(readonly root: string, private readonly identity: Identity) { this.guards.set(root, identity); }
+  constructor(readonly root: string, private readonly identity: Identity, private readonly readOnly = false) { this.guards.set(root, identity); }
   async verify() {
     if (process.platform !== 'win32') {
       for (const [path, identity] of this.guards) {
@@ -152,7 +152,8 @@ class ScopeAccess {
       if (matches.length !== 1) refuse("NOT_FOUND");
       absolute = join(absolute, matches[0]!);
       stat = await verifyComponent(absolute);
-      if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile()) || stat.isFile() && !await independentFile(absolute, stat)) refuse("NOT_FOUND");
+      if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile()) || stat.isFile() &&
+          (this.readOnly ? stat.nlink !== 1n : !await independentFile(absolute, stat))) refuse("NOT_FOUND");
       if (stat.isDirectory()) {
         if (!samePath(await realpath(absolute), absolute)) refuse("NOT_FOUND");
         this.guards.set(absolute, stat);
@@ -189,7 +190,8 @@ class ScopeAccess {
 
     await this.verify();
     const absolute = join(parent.absolute, name), stat = await verifyComponent(absolute);
-    if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile()) || stat.isFile() && !await independentFile(absolute, stat)) refuse("NOT_FOUND");
+    if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile()) || stat.isFile() &&
+        (this.readOnly ? stat.nlink !== 1n : !await independentFile(absolute, stat))) refuse("NOT_FOUND");
     if (stat.isDirectory()) {
       if (!samePath(await realpath(absolute), absolute)) refuse("NOT_FOUND");
       this.guards.set(absolute, stat);
@@ -218,10 +220,10 @@ class ScopeAccess {
     const handle = await openRegular(located.absolute, false, true);
     return withCleanup(async () => {
       const stat = supportedIdentity(await handle.stat({ bigint: true }));
-      if (!stat.isFile() || !sameFile(stat, located.stat)) refuse("NOT_FOUND");
+      if (!stat.isFile() || this.readOnly && stat.nlink !== 1n || !sameFile(stat, located.stat)) refuse("NOT_FOUND");
       const value = await action(handle, stat);
       const after = supportedIdentity(await handle.stat({ bigint: true })), current = await verifyRegular(located.absolute, handle);
-      if (!sameFile(stat, after) || !sameFile(stat, current)) refuse("NOT_FOUND");
+      if (this.readOnly && (after.nlink !== 1n || current.nlink !== 1n) || !sameFile(stat, after) || !sameFile(stat, current)) refuse("NOT_FOUND");
       await this.verify();
       return value;
     }, () => handle.close());
@@ -244,8 +246,10 @@ export class WorkspaceRead {
   private readonly cursorKey = randomBytes(32);
   private readonly roots = new Map<string, Identity>();
   private readonly beforeAccess: ((binding: Binding, folder: string) => Promise<void>) | undefined;
-  constructor(readonly instance: string, private readonly binding: () => Promise<Binding | undefined>, options: { hashLimit?: number; beforeAccess?: (binding: Binding, folder: string) => Promise<void> } = {}) {
+  private readonly readOnly: boolean;
+  constructor(readonly instance: string, private readonly binding: () => Promise<Binding | undefined>, options: { hashLimit?: number; readOnly?: boolean; beforeAccess?: (binding: Binding, folder: string) => Promise<void> } = {}) {
     this.beforeAccess = options.beforeAccess;
+    this.readOnly = options.readOnly ?? false;
     this.hashLimit = options.hashLimit ?? workspaceHashLimit;
     if (!Number.isSafeInteger(this.hashLimit) || this.hashLimit < 0) throw new Error("hashLimit must be a non-negative integer.");
   }
@@ -277,7 +281,7 @@ export class WorkspaceRead {
       const key = JSON.stringify([binding.path, binding.ref]), previous = this.roots.get(key);
       if (previous && !sameIdentity(previous, stat)) refuse("NOT_FOUND");
       this.roots.set(key, stat);
-      const access = new ScopeAccess(binding.path, stat);
+      const access = new ScopeAccess(binding.path, stat, this.readOnly);
       await access.verify();
       return prepare(access);
     }
@@ -288,7 +292,7 @@ export class WorkspaceRead {
     const key = JSON.stringify([binding.path, binding.ref]), previous = this.roots.get(key);
     if (previous && !sameIdentity(previous, stat)) refuse("NOT_FOUND");
     this.roots.set(key, stat);
-    const access = new ScopeAccess(binding.path, stat);
+    const access = new ScopeAccess(binding.path, stat, this.readOnly);
     await access.verify();
     return prepare(access);
   }

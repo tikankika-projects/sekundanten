@@ -16,6 +16,24 @@ export const serviceIntroduction = {
   summary: { sv: 'Metodstöd, en vald arbetsyta och dina egna texter.', en: 'Method support, a selected workspace and your own texts.' },
 };
 
+/** Wording for the local Reader; ordinary and box launches retain their existing text. */
+export const readerIntroduction = {
+  ...serviceIntroduction,
+  description: { sv: 'Sekundanten visar kursens texter och metodstödet här. Du sparar i AI-klienten.',
+    en: "Sekundanten shows the course's texts and method support here; saving happens in the AI client." },
+  dataLocationText: {
+    sv: 'Sekundanten ändrar inget i dina studiefiler. Den för fortfarande logg över verktygsanrop och levererade metodtexter. Vid lyckad läsning loggas filens eller den namngivna mappens sökväg i arbetsytan, aldrig text, argument eller svar. Metodleveranser loggas i vald kurs om det går, annars i studiemappen. Leveransloggen följer med kursmappen om du delar eller flyttar den. Undvik elevers namn i filnamn. Teknisk diagnostik lagras separat från studiemappen. Klienten och modellleverantören ansvarar för sin lagring.',
+    en: "Sekundanten changes none of your study files. It still writes the call log and the method-delivery log. Successful reads of files or named folders record the workspace-relative path, never text, arguments or replies. Method deliveries go in the chosen course's log if possible, otherwise the study folder's. The delivery log travels with the course folder if you share or move it. Avoid pupils' names in file names. Technical diagnostics are stored separately from the study folder. The client and model provider handle their own retention.",
+  },
+  summary: { sv: 'Kursens texter och metodstöd. Du sparar i AI-klienten.',
+    en: 'Course texts and method support; saving happens in the AI client.' },
+};
+
+export const readerLoggingNotice = {
+  sv: 'I studiemappens _system/logs loggar Sekundanten vilka verktyg som används och när. Metodleveranser loggas i vald kurs om det går, annars i studiemappen. Vid lyckad läsning av en fil eller en namngiven mapp loggas sökvägen i arbetsytan. Loggarna innehåller aldrig text, argument eller svar. Undvik elevers namn i filnamn.',
+  en: 'In the study folder’s _system/logs, Sekundanten logs which tools are used and when. Method deliveries go in the chosen course’s log if possible, otherwise the study folder’s. Successful reads of files or named folders record the workspace-relative path. Logs never hold text, arguments or replies. Avoid pupils’ names in file names.',
+};
+
 export const workspaceListing = { order: {
   sv: 'Mappar visas före filer. Namnen följer en fast teckenordning: A–Z före a–z och till exempel ä, å och ö efter z. Innehållet i en mapp följer direkt efter mappen.',
   en: 'Folders come before files. Names follow a fixed character order: A–Z before a–z, and for example ä, å and ö after z. Each folder is followed immediately by its contents.',
@@ -175,7 +193,7 @@ export const methodScopeOperations = [operation('method.read', { sv: 'Läs', en:
 
 /** The same scope declaration accompanies init and describe, limited to tools this service offers. */
 export function workspaceOperations(production: boolean, box = false, lookup = production && !box, personActions = true,
-  setup = { context: true, course: true }) {
+  setup = { context: true, course: true }, readOnly = false) {
   return [
     ...(!box && personActions ? [
       operation('init_workspace_sek', { sv: 'Välj eller anslut en mapp', en: 'Choose or connect a folder' }, 'init_workspace_sek', 'operation', { args: {} }),
@@ -197,11 +215,13 @@ export function workspaceOperations(production: boolean, box = false, lookup = p
       operation('own_work_list', { sv: 'Lista mitt material', en: 'List my material' }, 'own_work_list', 'read'),
       operation('course_overview', { sv: 'Visa kursens innehåll', en: 'Show what the course holds' }, 'course_overview', 'read'),
       operation('own_work_read', { sv: 'Läs mitt material', en: 'Read my material' }, 'own_work_read', 'read'),
-      operation('own_work_create', { sv: 'Spara en ny text', en: 'Save a new text' }, 'own_work_create', 'operation'),
-      operation('course_folder_create', { sv: 'Skapa en mapp i kursen', en: 'Create a folder in the course' }, 'course_folder_create', 'operation'),
-      operation('own_work_commit', { sv: 'Spara mina ändringar', en: 'Save my changes' }, 'own_work_commit', 'operation'),
+      ...(!readOnly ? [
+        operation('own_work_create', { sv: 'Spara en ny text', en: 'Save a new text' }, 'own_work_create', 'operation'),
+        operation('course_folder_create', { sv: 'Skapa en mapp i kursen', en: 'Create a folder in the course' }, 'course_folder_create', 'operation'),
+        operation('own_work_commit', { sv: 'Spara mina ändringar', en: 'Save my changes' }, 'own_work_commit', 'operation'),
+      ] : []),
       operation('own_work_operation_read', { sv: 'Kontrollera en sparning', en: 'Check a save' }, 'own_work_operation_read', 'read'),
-      operation('own_work_operation_recover', { sv: 'Slutför en sparning', en: 'Complete a save' }, 'own_work_operation_recover', 'operation'),
+      ...(!readOnly ? [operation('own_work_operation_recover', { sv: 'Slutför en sparning', en: 'Complete a save' }, 'own_work_operation_recover', 'operation')] : []),
     ] : []),
   ];
 }

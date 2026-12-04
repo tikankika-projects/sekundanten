@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { copyFile, readFile, readdir, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 await copyFile("src/own-work-lock.py", "dist/own-work-lock.py");
 const digest = createHash("sha256");
 for (const file of [
@@ -25,7 +26,9 @@ for (const file of [
   "tools/verify-method-library.mjs",
   "methodology/components/reviewing-and-reworking-text.md",
   "tools/build-id.mjs",
-  ...(await readdir("dist"))
+  ...(await readdir("dist", { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative("dist", join(entry.parentPath, entry.name)).replaceAll("\\", "/"))
     .filter((name) => name.endsWith(".js") || name.endsWith(".py"))
     .sort()
     .map((name) => `dist/${name}`),

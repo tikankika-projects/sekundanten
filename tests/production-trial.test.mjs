@@ -254,7 +254,7 @@ test("own-work tools are refused before her folder exists and save and read back
   const { permitted, location, logs } = await local(t);
   const sdk = await client(t, ["--bundle", bundle, "--workspace-parent", permitted, "--log-dir", logs]);
   const names = (await sdk.listTools()).tools.map(tool => tool.name);
-  assert.deepEqual(names, ["support_discover", "support_prepare", "method_read_sek", "init_workspace_sek", "material_add_sek", "operation_lookup_sek", "workspace_tree_sek", "file_read_sek", "workspace_file_sek", "upgrade_workspace_sek", "init_context_sek", "init_course", "sekundanten_start", "usage_export_sek", "own_work_describe", "own_work_list", "course_overview", "own_work_read",
+  assert.deepEqual(names, ["support_discover", "support_prepare", "method_read_sek", "init_workspace_sek", "material_add_sek", "operation_lookup_sek", "workspace_tree_sek", "file_read_sek", "workspace_file_sek", "upgrade_workspace_sek", "init_context_sek", "init_course", "sekundanten_start", "usage_export_sek", "usage_log_status_sek", "own_work_describe", "own_work_list", "course_overview", "own_work_read",
     "own_work_create", "course_folder_create", "own_work_commit", "own_work_operation_read", "own_work_operation_recover"]);
   const early = await sdk.callTool({ name: "own_work_describe", arguments: {} });
   assert.equal(early.isError, true);

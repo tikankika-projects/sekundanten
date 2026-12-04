@@ -108,7 +108,7 @@ test(`Linux refuses a ${kind} without retaining the socket`, { skip: process.pla
   const held = await acquireUsageLock(pathname, linuxLockOptions); await held();
 });
 
-test('native Linux releases a SIGKILLed holder for a fresh process to record, export, expire and remove usage',
+test('native Linux releases a SIGKILLed holder for a fresh process to expire and remove legacy usage',
   { skip: process.platform !== 'linux', timeout: testTime(20000) }, async t => {
   const parent = await temporaryDirectory(t, 'sek-usage-linux-kill-');
   const lockModule = new URL('../dist/usage-lock.js', import.meta.url).href;
@@ -140,15 +140,16 @@ test('native Linux releases a SIGKILLed holder for a fresh process to record, ex
     session: randomUUID(), route: 'client', client: 'unknown', serviceVersion: '0.0.0' }) + '\n', { mode: 0o600 });
   const fresh = spawn(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
-    import { readFile, readdir } from 'node:fs/promises';
-    import { UsageStore, UsageSession } from ${JSON.stringify(usageModule)};
+    import { readdir, writeFile } from 'node:fs/promises';
+    import { acquireUsageLock } from ${JSON.stringify(lockModule)};
+    import { UsageStore } from ${JSON.stringify(usageModule)};
     const parent = process.argv[1];
-    const store = new UsageStore(parent, parent, async () => true);
+    const store = new UsageStore(parent, parent);
     await store.maintain();
     assert.equal((await readdir(parent)).filter(name => name.startsWith('usage-')).length, 0, 'expiry removed the old row');
-    assert.equal(await new UsageSession(store, 'client', 'NOVA', '0.0.0').open(), 'recorded');
-    assert.deepEqual(await store.export(), { status: 'exported', file: 'usage-export.jsonl', entries: 1 });
-    assert.equal(JSON.parse((await readFile(parent + '/usage-export.jsonl', 'utf8')).trim()).kind, 'connection.open');
+    const held = await acquireUsageLock(parent + '/.usage.lock');
+    await held.verify(); await held();
+    await writeFile(parent + '/usage-export.jsonl', 'Fabricated earlier export', { mode: 0o600 });
     await store.remove();
     assert.equal((await readdir(parent)).some(name => name.startsWith('usage-')), false, 'removal includes the export');
   `, parent], { stdio: ['ignore', 'pipe', 'pipe'] });

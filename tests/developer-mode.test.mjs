@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { temporaryDirectory } from './helpers.mjs';
 import { serviceConfiguration } from '../dist/service-config.js';
 
 for (const [value, mode] of [[undefined, 'ordinary'], ['false', 'ordinary'], ['true', 'developer']]) {
@@ -16,6 +19,16 @@ test('developer mode refuses an experiment before loading its inputs', () => {
   const result = spawnSync(process.execPath, ['dist/index.js', '--developer-mode', 'true', '--experiment', 'reviewing-and-reworking-text'], { encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /^DEVELOPER_MODE_EXPERIMENT:/);
+});
+
+test('Reader refuses developer mode before credential, bundle or state work', async t => {
+  const outer = await temporaryDirectory(t, 'sek-reader-mode-'), state = join(outer, 'absent-state');
+  const result = spawnSync(process.execPath, ['dist/index.js', '--route', 'shell', '--client-label', 'fabricated-reader',
+    '--read-only', 'true', '--developer-mode', 'true', '--bundle', join(outer, 'missing-bundle.json')],
+  { encoding: 'utf8', env: { ...process.env, SEKUNDANTEN_STATE_DIR: state, SEKUNDANTEN_SHELL_CREDENTIAL_FILE: '' } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^INCOMPATIBLE_OPTIONS\b/);
+  await assert.rejects(lstat(state), { code: 'ENOENT' });
 });
 
 for (const serviceMode of ['ordinary', 'developer']) test(`shell declaration reports configured ${serviceMode}`, async t => {

@@ -5,11 +5,11 @@ import { validateShellCredential } from '../dist/launch-route.js';
 import { credentialEnvironment, cleanupAfterTest } from './helpers.mjs';
 
 /** A separate shell connection for declaration assertions; client operations keep their original route. */
-export async function shellObserver(t, catalogue, diagnostics, identity, workspace) {
+export async function shellObserver(t, catalogue, diagnostics, identity, workspace, readOnly = false) {
   const environment = { ...process.env, ...await credentialEnvironment(t) };
   const roots = [workspace.init.config.allowedRoot, workspace.init.config.stateDir].filter(root => typeof root === 'string');
   const checkCredential = await validateShellCredential(process.cwd(), roots, environment, workspace.init.config.mode === 'box');
-  const server = createServer(catalogue, diagnostics, identity, { route: 'shell', clientLabel: 'fixture-shell', checkCredential, workspace });
+  const server = createServer(catalogue, diagnostics, identity, { readOnly, route: 'shell', clientLabel: 'fixture-shell', checkCredential, workspace });
   const client = new Client({ name: 'fabricated-shell-observer', version: '1' }, {
     capabilities: { experimental: { 'nova-ps-extension': { personLanguage: workspace.init.config.personLanguage ?? null } } },
   });

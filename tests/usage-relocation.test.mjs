@@ -47,7 +47,7 @@ test('retirement removes only recognised private usage files across UUID process
   preserved.set(join(unexpected, 'owner'), await put(join(unexpected, 'owner')));
   preserved.set(join(unexpected, 'extra'), await put(join(unexpected, 'extra')));
   const pointer = join(outer, 'allowed-root'); preserved.set(pointer, await put(pointer));
-  const store = new UsageStore(old, old, async () => false);
+  const store = new UsageStore(old, old);
   store.read = async () => assert.fail('Retirement must not read old row contents');
   await store.retire();
   for (const path of removed) await assert.rejects(lstat(path), { code: 'ENOENT' });
@@ -71,7 +71,7 @@ test('retirement preserves unsafe links, hard links, public files and redirected
   const redirected = join(parent, randomUUID()); await symlink(outside, redirected, process.platform === 'win32' ? 'junction' : 'dir');
   const publicFile = join(parent, segment()); await put(publicFile);
   if (process.platform !== 'win32') await chmod(publicFile, 0o644);
-  await new UsageStore(parent, parent, async () => false).retire();
+  await new UsageStore(parent, parent).retire();
   assert.equal((await lstat(soft)).isSymbolicLink(), true);
   assert.equal((await lstat(redirected)).isSymbolicLink(), true);
   assert.equal(await readFile(hard, 'utf8'), bytes); assert.equal(await readFile(target, 'utf8'), bytes);
@@ -80,11 +80,11 @@ test('retirement preserves unsafe links, hard links, public files and redirected
 
 test('retirement requires the existing old-parent usage lock and retries without touching unrelated files', async t => {
   const parent = await temporaryDirectory(t, 'sek-retirement-busy-'), path = join(parent, segment());
-  const bytes = await put(path), store = new UsageStore(parent, parent, async () => false, undefined, undefined, undefined,
+  const bytes = await put(path), store = new UsageStore(parent, parent, undefined, undefined,
     async (path, options) => { assert.equal(path, join(parent, '.usage.lock')); assert.equal(options.budgetMs, 1000); throw Object.assign(Error('Fabricated contention'), { code: 'WRITER_BUSY' }); });
   await assert.rejects(store.retire(), { code: 'USAGE_UNAVAILABLE' });
   assert.equal(await readFile(path, 'utf8'), bytes);
-  await new UsageStore(parent, parent, async () => false).retire();
+  await new UsageStore(parent, parent).retire();
   await assert.rejects(lstat(path), { code: 'ENOENT' });
 });
 
@@ -93,13 +93,13 @@ test(`retirement preserves old rows when a root swap is refused by Windows or de
   const outer = await temporaryDirectory(t, 'sek-retirement-swap-'), parent = join(outer, 'old'), displaced = join(outer, 'displaced');
   await mkdir(parent, { mode: 0o700 }); const name = segment(), bytes = await put(join(parent, name));
   let checks = 0, swapError;
-  const store = new UsageStore(parent, parent, async () => false, async () => {
+  const store = new UsageStore(parent, parent, async () => {
     if (++checks === 3) {
       try { await rename(parent, displaced); }
       catch (error) { swapError = error; throw error; }
       await mkdir(parent, { mode: 0o700 }); await put(join(parent, 'Fabricated.txt'));
     }
-  }, undefined, undefined, backend === 'linux' ? (path, options) => acquireUsageLock(path, { ...options, ...linuxLockOptions }) : undefined);
+  }, undefined, backend === 'linux' ? (path, options) => acquireUsageLock(path, { ...options, ...linuxLockOptions }) : undefined);
   const linux = backend === 'linux' || process.platform === 'linux';
   if (linux) {
     // Release refuses changed ancestors and still closes the kernel resource.
@@ -119,23 +119,23 @@ test(`retirement preserves old rows when a root swap is refused by Windows or de
   if (linux) {
     await assert.rejects(lstat(join(displaced, '.usage.lock.held')), { code: 'ENOENT' });
     // Reusing the displaced parent needs no manual lock removal.
-    await new UsageStore(displaced, displaced, async () => false, undefined, undefined, undefined,
+    await new UsageStore(displaced, displaced, undefined, undefined,
       (path, options) => acquireUsageLock(path, { ...options, ...linuxLockOptions })).retire();
     await assert.rejects(lstat(join(displaced, name)), { code: 'ENOENT' });
   }
 });
 
-test('exports and expiry use only the new parent after old usage retirement', async t => {
+test('expiry uses only the new parent after old usage retirement', async t => {
   const outer = await temporaryDirectory(t, 'sek-retirement-export-'), old = join(outer, 'old'), current = join(outer, 'new');
   await mkdir(old, { mode: 0o700 }); await mkdir(current, { mode: 0o700 });
   const row = at => JSON.stringify({ at, kind: 'connection.open', session: randomUUID(), route: 'client', client: 'unknown', serviceVersion: '0.0.0' }) + '\n';
   await put(join(old, segment()), row(new Date().toISOString()));
-  const kept = await put(join(current, segment()), row(new Date().toISOString()));
-  await new UsageStore(old, old, async () => false).retire();
-  const store = new UsageStore(current, current, async () => false);
+  const path = join(current, segment()), kept = await put(path, row(new Date().toISOString()));
+  await new UsageStore(old, old).retire();
+  const store = new UsageStore(current, current);
   await store.maintain();
-  assert.deepEqual(await store.export(), { status: 'exported', file: 'usage-export.jsonl', entries: 1 });
-  assert.equal(await readFile(join(current, 'usage-export.jsonl'), 'utf8'), kept);
+  assert.equal(await readFile(path, 'utf8'), kept);
+  await assert.rejects(lstat(join(current, 'usage-export.jsonl')), { code: 'ENOENT' });
 });
 
 test('retirement preserves a private file substituted after its checked handle closes', async t => {
@@ -154,7 +154,7 @@ test('retirement preserves a private file substituted after its checked handle c
     return file;
   };
   syncBuiltinESMExports();
-  await new UsageStore(parent, parent, async () => false).retire();
+  await new UsageStore(parent, parent).retire();
   assert.equal(swapped, true);
   assert.equal(await readFile(saved, 'utf8'), originalBytes);
   assert.equal(await readFile(path, 'utf8'), 'Fabricated replacement private file\n');
@@ -166,10 +166,13 @@ async function windowsClient(t, { missing = false, supplied = false } = {}) {
   await mkdir(old, { recursive: true, mode: 0o700 }); await mkdir(local, { mode: 0o700 });
   const parent = supplied === 'old' ? old : supplied === 'child' ? join(old, randomUUID())
     : supplied ? join(outer, 'supplied') : join(local, 'sekundanten', 'logs');
+  const usageParent = supplied ? join(parent, 'usage-log') : join(local, 'sekundanten', 'usage-log');
   const row = (at = Date.now()) => JSON.stringify({ at: new Date(at).toISOString(), kind: 'connection.open', session: randomUUID(), route: 'client', client: 'unknown', serviceVersion: '0.0.0' }) + '\n';
   const oldFile = join(old, segment()), oldBytes = await put(oldFile, row(Date.now() - 1000));
   const diagnostic = join(old, 'delivery.jsonl'); await put(diagnostic, 'Fabricated diagnostics\n');
-  await mkdir(parent, { recursive: true, mode: 0o700 }); const current = await put(join(parent, segment()), row());
+  await mkdir(usageParent, { recursive: true, mode: 0o700 });
+  await put(join(usageParent, '.usage-log-store'), '{"format":1}');
+  const current = await put(join(usageParent, segment()), row());
   const client = new Client({ name: 'fabricated-windows-usage', version: '1' });
   cleanupAfterTest(t, () => client.close(), 'close');
   const { rm } = await import('node:fs/promises'); cleanupAfterTest(t, () => rm(f.root, { recursive: true, force: true }));
@@ -177,14 +180,14 @@ async function windowsClient(t, { missing = false, supplied = false } = {}) {
     args: ['dist/index.js', '--bundle', f.path, '--workspace-parent', f.root, '--developer-mode', 'false', ...(supplied ? ['--log-dir', parent] : [])],
     env: { ...process.env, ...await fixtureCredential(outer), SEKUNDANTEN_STATE_DIR: state, LOCALAPPDATA: missing ? undefined : local } }));
   const call = (name, args = {}) => client.callTool({ name, arguments: args });
-  return { ...f, state, old, oldFile, oldBytes, diagnostic, parent, current, client, call };
+  return { ...f, state, old, oldFile, oldBytes, diagnostic, parent, usageParent, current, client, call };
 }
 
 test('native Windows uses Local AppData only for default usage and retires old rows without moving pointer state or diagnostics', { skip: process.platform !== 'win32' }, async t => {
   const f = await windowsClient(t);
   const reply = await f.call('usage_export_sek');
   assert.deepEqual(reply.structuredContent, { status: 'exported', file: 'usage-export.jsonl', entries: 1 });
-  assert.equal(await readFile(join(f.parent, 'usage-export.jsonl'), 'utf8'), f.current);
+  assert.equal(await readFile(join(f.usageParent, 'usage-export.jsonl'), 'utf8'), f.current);
   const deadline = Date.now() + testTime(10000);
   while (Date.now() < deadline && await lstat(f.oldFile).catch(() => undefined)) await new Promise(resolve => setTimeout(resolve, 20));
   await assert.rejects(lstat(f.oldFile), { code: 'ENOENT' });
@@ -202,17 +205,13 @@ test('native Windows missing Local AppData offers a failed export without fallin
   assert.deepEqual((await f.call('usage_export_sek')).structuredContent, { status: 'failed', file: 'usage-export.jsonl', entries: 0 });
   assert.equal(await readFile(f.oldFile, 'utf8'), f.oldBytes);
   assert.ok((await f.call('sekundanten_start')).structuredContent.releaseIdentity);
-  await assert.rejects(lstat(join(f.parent, 'usage-export.jsonl')), { code: 'ENOENT' });
+  await assert.rejects(lstat(join(f.usageParent, 'usage-export.jsonl')), { code: 'ENOENT' });
 });
 
 for (const supplied of [true, 'old', 'child']) test(`native Windows supplied log directories stay unchanged and do not trigger retirement (${supplied})`, { skip: process.platform !== 'win32' }, async t => {
   const f = await windowsClient(t, { missing: true, supplied });
-  assert.deepEqual((await f.call('usage_export_sek')).structuredContent, { status: 'exported', file: 'usage-export.jsonl', entries: supplied === 'old' ? 2 : 1 });
+  assert.deepEqual((await f.call('usage_export_sek')).structuredContent, { status: 'exported', file: 'usage-export.jsonl', entries: 1 });
   assert.equal(await readFile(f.oldFile, 'utf8'), f.oldBytes);
-  const exported = await readFile(join(f.parent, 'usage-export.jsonl'), 'utf8');
-  if (supplied !== 'old') assert.equal(exported, f.current);
-  else {
-    const expected = [f.oldBytes, f.current].sort((a, b) => Date.parse(JSON.parse(a).at) - Date.parse(JSON.parse(b).at));
-    assert.equal(exported, expected.join(''));
-  }
+  const exported = await readFile(join(f.usageParent, 'usage-export.jsonl'), 'utf8');
+  assert.equal(exported, f.current);
 });

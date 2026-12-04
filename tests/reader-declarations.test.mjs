@@ -17,7 +17,7 @@ import { OwnWorkStore } from '../dist/own-work-store.js';
 import { cleanupAfterTest, checkoutDiagnostics, fixture } from './helpers.mjs';
 
 const call = async (client, name, args = {}) => (await client.callTool({ name, arguments: args })).structuredContent;
-async function connect(t, mode = 'local', imports = true) {
+async function connect(t, mode = 'local', imports = true, readOnly = false) {
   const f = await fixture(), parent = await realpath(f.root);
   const init = await WorkspaceInit.configure(process.cwd(), parent, 'fixture', { stateDir: join(parent, 'state'), mode });
   if (!imports) delete init.config.layout.inbox;
@@ -33,7 +33,7 @@ async function connect(t, mode = 'local', imports = true) {
   cleanupAfterTest(t, () => server.close(), 'close');
   cleanupAfterTest(t, () => rm(parent, { recursive: true, force: true }));
   const observer = await shellObserver(t, catalogue, new Diagnostics(await checkoutDiagnostics(t, 'reader-observer')),
-    { name: 'sekundanten', version: 'fixture', build: 'a'.repeat(64) }, { check, init, context });
+    { name: 'sekundanten', version: 'fixture', build: 'a'.repeat(64) }, { check, init, context }, readOnly);
   const before = await observer.describe();
   const location = join(parent, 'study');
   let initialised;
@@ -41,7 +41,7 @@ async function connect(t, mode = 'local', imports = true) {
     const asked = await call(client, 'init_workspace_sek', { location });
     initialised=await call(client, 'init_workspace_sek', { location, confirm: asked.confirmation.token });assert.equal(initialised.ok, true);
   }
-  return { client, serverTransport: right, before, location, init, check, context, initialised, describe: observer.describe, after: await observer.describe() };
+  return { client, reader: observer.client, serverTransport: right, before, location, init, check, context, initialised, describe: observer.describe, after: await observer.describe() };
 }
 const scopeActions=scope=>[...(scope.actions??[]),...(scope.operations??[])];
 
@@ -450,4 +450,23 @@ test('descriptions and person texts state import and refusal facts plainly', asy
   assert.doesNotMatch(refused.message,/scope:workspace/);
   const missing = await call(f.client, 'own_work_operation_read', { target: { serviceId: 'sekundanten', workspaceId: f.after.workspace.slice(10), objectId: randomUUID() }, operationId: randomUUID() });
   assert.equal(missing.code, 'NOT_FOUND'); assert.equal(missing.message, missing.personTexts.sv); assert.ok(missing.personTexts.en);
+});
+
+test('read-only Reader declares only offered tools, with Teori and standing lookup retained', async t => {
+  const f = await connect(t, 'local', true, true);
+  const tools = new Map((await f.reader.listTools()).tools.map(tool => [tool.name, tool]));
+  for (const description of [f.before, f.after]) {
+    assert.equal(description.readOnly, true);
+    for (const owner of [description, ...description.scopes, ...description.components]) {
+      for (const action of [...owner.actions ?? [], ...owner.operations ?? []]) {
+        assert.ok(tools.has(action.tool), action.tool);
+        assert.deepEqual(action.inputSchema, tools.get(action.tool).inputSchema, action.tool);
+      }
+    }
+    const theory = description.components.find(component => component.label === 'Teori');
+    assert.equal(theory.operations[0].tool, 'method_read_sek');
+  }
+  const lookups = f.after.scopes.flatMap(scope => scope.operations).filter(action => action.tool === 'operation_lookup_sek');
+  assert.equal(lookups.length, 1);
+  assert.equal(lookups[0].kind, 'read');
 });

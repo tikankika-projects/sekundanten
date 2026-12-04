@@ -101,7 +101,7 @@ type Receipt = { caller?: Caller; operationId: string; requestDigest: string; ou
   at: string; actor: string; instance: string; workspace: string; scan: 'unscanned' | null; sidecar?: 'saved' | 'unavailable' };
 type RecordEntry = { caller?: Caller; format: 2; workspace: string; authority: string; under: string | null; expires: number; operationId: string; requestDigest: string;
   plan: { name: string; ref: string; revision: string; scan: 'unscanned'; origin: 'unknown'; mediaType?: string; sidecar?: ImportSidecar } | null; receipt: Receipt | null };
-type Options = { caller?: Caller; instance: string; workspace?: string; under: string; store: () => Promise<OwnWorkStore>; reads: WorkspaceRead;
+type Options = { caller?: Caller; instance: string; workspace?: string; under: string; store: () => Promise<OwnWorkStore>; reads: WorkspaceRead; readOnly?: boolean;
   lookupFolders?: string[];
   lookupStore?: () => Promise<OwnWorkStore>;
   workspaceRef?: () => Promise<string | undefined>; authority?: string; now?: () => number; fault?: (phase: string) => void };
@@ -136,9 +136,12 @@ export class MaterialAdd {
     if (!handle) return null;
     const read = async () => {
       const stat = supportedIdentity(await handle.stat());
-      if (!stat.isFile() || (process.platform !== 'win32' && stat.nlink !== 1) || stat.size > recordBytes) throw Error('UNAVAILABLE');
+      if (!stat.isFile() || ((process.platform !== 'win32' || this.options.readOnly) && stat.nlink !== 1) || stat.size > recordBytes) throw Error('UNAVAILABLE');
       const record = JSON.parse(await handle.readFile('utf8'));
-      if (process.platform === 'win32') await verifyRegular(path, handle);
+      if (process.platform === 'win32') {
+        const after = await verifyRegular(path, handle);
+        if (this.options.readOnly && after.nlink !== 1n) throw Error('UNAVAILABLE');
+      }
       refuseOlderSaveRecord(record, 'unknown');
       if (isDeletedRecord(record, basename(path, '.json'))) return record;
       if (!materialRecordSchema.safeParse(record).success || (process.platform === 'win32' ? basename(path) !== record.operationId + '.json' : !path.endsWith('/' + record.operationId + '.json'))) throw Error('UNAVAILABLE');
@@ -246,7 +249,7 @@ export class MaterialAdd {
       if (await provider() !== store) throw Error('WORKSPACE_BINDING_CHANGED');
       await store.verify();
       return { path: store.root, ref: workspace };
-    }, { hashLimit: this.options.reads.hashLimit });
+    }, { hashLimit: this.options.reads.hashLimit, readOnly: this.options.readOnly ?? false });
   }
   private storageFailure(code: string, workspace: string | undefined, error: unknown, effect: 'none' | 'unknown' = 'none', lookup = false) {
     const texts = savingRefusalTexts(error);

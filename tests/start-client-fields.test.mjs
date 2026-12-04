@@ -25,3 +25,12 @@ test('real stdio client start carries the describe workspace ref and storage wor
   await f.client.close();
   await check(await f.connect('en'), made.workspace.ref);
 });
+
+test('read-only shell start omits client fields and leaves client storage wording intact', async t => {
+  const f = await setupStdio(t); await f.initialise();
+  const reader = await f.connect('en', { route: 'shell', readOnly: true, env: await credentialEnvironment(t) });
+  const start = await reader.call('sekundanten_start');
+  for (const field of ['workspaceRef', 'dataLocationText']) assert.equal(Object.hasOwn(start, field), false);
+  assert.match(start.say[2], /saving happens in the AI client/i);
+  assert.match((await f.call('sekundanten_start')).dataLocationText.en, /program saves/);
+});

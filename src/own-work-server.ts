@@ -35,11 +35,11 @@ function courseAtBoundary(course: string) {
   const name = course.normalize('NFC');
   return !course.includes('/') && validCourseName(name) ? `kurser/${name}` : course;
 }
-export function createOwnWorkServer(identity: ServerIdentity, store: OwnWorkStore, actor: Actor, checkCredential?: () => Promise<void>) {
+export function createOwnWorkServer(identity: ServerIdentity, store: OwnWorkStore, actor: Actor, checkCredential?: () => Promise<void>, readOnly = false) {
   const server = new McpServer(identity, { instructions: 'Native SEK own-work development tools for a separately provisioned synthetic workspace. No method delivery. Saving is explicit; a receipt is historical, not proof of current content or learning.' });
   installToolFailureBoundary(server);
   if (checkCredential) installShellCredentialGuard(server.server, checkCredential);
-  registerOwnWorkTools(server, identity, async () => store, actor, 'synthetic');
+  registerOwnWorkTools(server, identity, async () => store, actor, 'synthetic', undefined, 'client', undefined, readOnly);
   return server;
 }
 /**
@@ -47,7 +47,7 @@ export function createOwnWorkServer(identity: ServerIdentity, store: OwnWorkStor
  * before then with the store's own WORKSPACE_NOT_PROVISIONED; her folder holds no immutable result, so it has no result
  * reader, and it alone can create a document.
  */
-export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity, store: () => Promise<OwnWorkStore>, actor: Actor, kind: 'synthetic' | 'folder', instance?: string, route: ConsumerRoute = 'client', language?: () => string | null) {
+export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity, store: () => Promise<OwnWorkStore>, actor: Actor, kind: 'synthetic' | 'folder', instance?: string, route: ConsumerRoute = 'client', language?: () => string | null, readOnly = false) {
   function reply(outcome: Record<string, unknown>, runtimeId?: string, present = true) {
     const data = { ...outcome, profile: ownWorkProfile, server: identity, ...(instance ? { instance } : {}), ...(runtimeId ? { runtimeId } : {}) };
     const result = present || outcome.ok === false ? withPersonView(data) : data;
@@ -88,7 +88,10 @@ export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity
   const reads = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
   const writes = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
   const folder = kind === 'folder';
-  server.registerTool('own_work_describe', { description: folder ? 'Describe the default own-work folder and what this process may do. The save tools can also select an existing course and relative folder. Refused until their folder exists. Does not request or register methodology.' : 'Describe the pinned synthetic SEK workspace and this process actor’s capabilities. Does not request or register methodology.', inputSchema: emptyToolInput, annotations: reads }, () => execute(store => store.describe(actor, language?.())));
+  server.registerTool('own_work_describe', { description: readOnly ? 'Describe the default own-work folder and the reading capabilities of this connection. Refused until their folder exists. Does not request or register methodology.' : folder ? 'Describe the default own-work folder and what this process may do. The save tools can also select an existing course and relative folder. Refused until their folder exists. Does not request or register methodology.' : 'Describe the pinned synthetic SEK workspace and this process actor’s capabilities. Does not request or register methodology.', inputSchema: emptyToolInput, annotations: reads }, () => execute(async store => {
+    const description = await store.describe(actor, language?.());
+    return readOnly ? { ...description, capabilities: { ...description.capabilities, create: false, commit: false, operationRecover: false } } : description;
+  }));
   server.registerTool('own_work_list', { description: folder ? 'Lists a stable page of their saved own-work documents directly in one folder (limit 1 to 200, default 100; nextCursor continues as cursor for more): the selected course and relative folder, or Eget material when course and folder are omitted. Subfolders are not searched. workspace_tree_sek locates work elsewhere using the course’s issued folder ref as under; own_work_list lists the chosen relative folder.' : 'Lists a stable page of permitted existing own-work documents in the exact workspace (limit 1 to 200, default 100; nextCursor continues as cursor for more).', inputSchema: ownWorkListToolInput, annotations: reads }, request => execute(store => store.list(request.workspaceId, actor, request), undefined, true, false, false, request));
   if (folder) server.registerTool('course_overview', {
     description: "Read-only overview of one course's folders by kind and date. For the overview listing, inspects at most 2,000 directory entries per folder and returns at most 100, newest first among those inspected; truncated is true when either limit omits entries. Expands at most 200 own folders; ownFoldersTruncated is true when more may remain. These listing limits do not bound the earlier course-location check, which reads all names in the study folder and in its courses folder (kurser). A kind whose folder does not exist is returned with present false. Writes nothing.",
@@ -98,9 +101,9 @@ export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity
     if (!parsed.success) return reply({ ok: false, code: 'INVALID_INPUT', effect: 'none' });
     return execute(store => store.courseOverview(courseAtBoundary(parsed.data.course)), undefined, false);
   });
-  server.registerTool('own_work_read', { description: 'Read the current authoritative document, properties and effective block origins. For course work, supply the same course and relative folder used to save it. En äldre text kan bara läsas; spara den som en ny text endast när personen ber om det. / An older text is read only; save it as a new text only when the person asks.', inputSchema: ownWorkReadToolInput, annotations: reads }, request => execute(async store => {
+  server.registerTool('own_work_read', { description: readOnly ? 'Read the current authoritative document, properties and effective block origins. For course work, supply its course and relative folder. Text and properties are read only on this connection.' : 'Read the current authoritative document, properties and effective block origins. For course work, supply the same course and relative folder used to save it. En äldre text kan bara läsas; spara den som en ny text endast när personen ber om det. / An older text is read only; save it as a new text only when the person asks.', inputSchema: ownWorkReadToolInput, annotations: reads }, request => execute(async store => {
     const { target } = request;
-    const document = await store.read(target, actor, route === 'shell');
+    const document = await store.read(target, actor, { includeContent: route === 'shell' });
     if ('format' in document && document.format === 'older') return { document, personTexts: olderOwnWork, message: olderOwnWork.sv,
       personView: route === 'shell' ? { ...markdownView('/document/body'), textFields: ['/personTexts'], firstSentence: '/personTexts' } : firstSentenceView('/personTexts'),
       ...(route === 'shell' ? { format: 'markdown' } : {}) };
@@ -111,7 +114,7 @@ export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity
       format: 'markdown', personView: markdownView(body === undefined ? '/document/content' : '/document/body') };
   }, undefined, route === 'shell', false, false, request));
   if (!folder) server.registerTool('own_work_result_read', { description: 'Read the separate immutable synthetic domain result; no save-back is available.', inputSchema: ownWorkReadToolInput, annotations: reads }, ({ target }) => execute(store => store.result(target, actor)));
-  if (folder) server.registerTool('own_work_create', {
+  if (folder && !readOnly) server.registerTool('own_work_create', {
     description: operationDescription + ' Save one text of their own in an existing course and relative folder, or in Eget material when course and folder are omitted. Saves only when the person has decided to save it, one item per call; never on your own initiative. Give a title and the text with a new operationId; inspect an unknown outcome with the same operationId. Read it back with own_work_read and the same course and folder. ' + statementDescription,
     inputSchema: ownWorkCreateToolInput, annotations: writes,
   }, request => {
@@ -139,7 +142,7 @@ export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity
       }
     }, parsed.data.operationId, true, false, false, parsed.data);
   });
-  if (folder) server.registerTool('course_folder_create', {
+  if (folder && !readOnly) server.registerTool('course_folder_create', {
     description: operationDescription + ' Create one folder inside an existing course, only when the person has decided to create it. Give course, an optional existing relative parent folder, one name and a new operationId. An optional kind id comes from the course kinds; a folder without a kind works as before. A refusal for an unknown kind lists the kinds. Never creates missing parents or replaces an existing folder. This is a native tool; it does not declare the proposed family folder.create operation.',
     inputSchema: courseFolderCreateToolInput, annotations: writes,
   }, request => {
@@ -150,7 +153,7 @@ export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity
     }
     return execute(store => store.createFolder(parsed.data, actor, instance), parsed.data.operationId, true, false, false, parsed.data);
   });
-  server.registerTool('own_work_commit', {
+  if (!readOnly) server.registerTool('own_work_commit', {
     description: operationDescription + ' Save one explicit combined named text/property intention against the exact whole-file revision. For course work, supply the same course and relative folder used to save it. Retain operationId and request on an unknown outcome. ' + statementDescription,
     inputSchema: ownWorkCommitToolInput, annotations: { ...writes, destructiveHint: true },
   }, request => {
@@ -162,7 +165,7 @@ export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity
         ? withSavedText({ ...saved, message: `Ändringarna är sparade i ${store.ownFolder}.` }, savedName(saved)) : saved;
     }, folder ? parsed.data.operationId : undefined, true, false, true, parsed.data);
   });
-  server.registerTool('own_work_operation_read', { description: operationDescription + ' Pure historical lookup of this actor’s exact original operation on the same consumer route and selected course and folder. Another route or an older record without current route evidence returns NOT_FOUND. A never-seen id is NOT_FOUND; prepared evidence stays unknown.', inputSchema: ownWorkOperationToolInput, annotations: reads }, async request => {
+  server.registerTool('own_work_operation_read', { description: (readOnly ? 'Use the original operationId for a historical lookup. After UNRESOLVED_OPERATION, stop repeating and show personTexts in their language.' : operationDescription) + ' Pure historical lookup of this actor’s exact original operation on the same consumer route and selected course and folder. Another route or an older record without current route evidence returns NOT_FOUND. A never-seen id is NOT_FOUND; prepared evidence stays unknown.', inputSchema: ownWorkOperationToolInput, annotations: reads }, async request => {
     const { operationId } = request;
     const unknown = () => reply({ ok: false, state: 'unknown', code: 'UNKNOWN', effect: 'unknown',
       message: saveOutcomeUnknown.sv, personTexts: saveOutcomeUnknown, ...(folder ? { actions: [boundOperationLookupAction(operationId)] } : {}) });
@@ -170,5 +173,5 @@ export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity
     const result = await execute(store => store.inspect(request.target, operationId, actor), undefined, true, true, false, request);
     return writerCallAlive(operationId) ? unknown() : result;
   });
-  server.registerTool('own_work_operation_recover', { description: operationDescription + ' Explicit recovery in the selected course and folder may synchronise files and finalise private journal state. An unseen or unadmitted id returns NOT_FOUND before acquiring a writer lock. It never replaces, recreates or repairs document content.', inputSchema: ownWorkOperationToolInput, annotations: writes }, request => execute(store => store.recover(request.target, request.operationId, actor), undefined, true, false, true, request));
+  if (!readOnly) server.registerTool('own_work_operation_recover', { description: operationDescription + ' Explicit recovery in the selected course and folder may synchronise files and finalise private journal state. An unseen or unadmitted id returns NOT_FOUND before acquiring a writer lock. It never replaces, recreates or repairs document content.', inputSchema: ownWorkOperationToolInput, annotations: writes }, request => execute(store => store.recover(request.target, request.operationId, actor), undefined, true, false, true, request));
 }

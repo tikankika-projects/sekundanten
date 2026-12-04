@@ -13,6 +13,12 @@ import { installCallLogging } from '../dist/call-logging.js';
 import { appendLog, callLineSchema, loggedTools } from '../dist/workspace-logs.js';
 import { rows, temporaryDirectory } from './helpers.mjs';
 import { logFixture } from './log-fixture.mjs';
+for (const tool of ['usage_notice_acknowledge_sek', 'usage_logging_stop_sek']) test(`historical ${tool} calls still parse after retirement`, () => {
+  const row = { at: '2026-12-02T12:34:56.789Z', callId: randomUUID(), tool,
+    outcome: 'ok', code: 'OK', durationMs: 1, resultBytes: 2, methodologyVersion: 'a'.repeat(64) };
+  assert.equal(callLineSchema.safeParse(row).success, true);
+  assert.ok(loggedTools.includes(tool));
+});
 const pathOf = root => join(root, '_system/logs/calls.jsonl');
 // flush bounds shutdown to two seconds; it does not promise that a slow sink has drained.
 async function waitForCallRows(root, count) {
@@ -207,8 +213,10 @@ test('production tool declarations match the closed log tool list', { timeout: t
   await waitForCallRows(f.root, 1);
   const listed = await f.sdk.listTools();
   const names = listed.tools.map(tool => tool.name);
+  assert.ok(names.includes('usage_export_sek'));
+  assert.ok(names.includes('usage_log_status_sek'));
   assert.deepEqual(names.filter(name => !loggedTools.includes(name)), []);
-  assert.deepEqual(loggedTools.filter(name => !names.includes(name)).sort(), ['content_read', 'describe_workspace_sek', 'own_work_result_read', 'unknown_tool', 'usage_logging_stop_sek', 'usage_notice_acknowledge_sek']);
+  assert.deepEqual(loggedTools.filter(name => !names.includes(name)).sort(), ['content_read', 'describe_workspace_sek', 'own_work_result_read', 'unknown_tool', 'usage_log_choice_sek', 'usage_logging_stop_sek', 'usage_notice_acknowledge_sek']);
   for (const name of names) await f.sdk.callTool({ name, arguments: {} });
   await waitForCallRows(f.root, names.length + 1);
   await f.server.close();

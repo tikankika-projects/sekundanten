@@ -42,3 +42,18 @@ for (const [mode, route] of [['local', 'shell'], ['box', 'client'], ['box', 'she
     assert.match(f.sdk.getInstructions(), /notice returned by describe_workspace_sek/);
   });
 }
+
+test('read-only Reader describe keeps methods and lookup without add or saving declarations', async t => {
+  const f = await logFixture(t, { route: 'shell', readOnly: true });
+  const asked = await f.init.run({ location: f.root });
+  const made = await f.init.run({ location: f.root, confirm: asked.confirmation.token });
+  assert.equal(made.ok, true); await f.check.bind(f.root, made.workspace.ref);
+  const reply = await f.call('describe_workspace_sek');
+  assert.equal(reply.readOnly, true);
+  assert.equal(reply.capabilities.includes('lookup'), true);
+  assert.equal(reply.capabilities.includes('material.add'), false);
+  assert.equal(reply.receiptRetention, undefined);
+  assert.ok(reply.components.some(component => component.label === 'Teori'));
+  assert.ok(reply.scopes.flatMap(scope => scope.operations).some(action => action.tool === 'operation_lookup_sek'));
+  assert.deepEqual(reply.actions.map(action => action.tool), ['workspace_tree_sek', 'file_read_sek', 'method_read_sek']);
+});

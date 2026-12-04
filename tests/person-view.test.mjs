@@ -1,4 +1,4 @@
-import { refusalTexts, personLanguage } from '../dist/person-texts.js';
+import { refusalTexts, personLanguage, usageLocalDisclosure, usageSetupNotice, usageSummary } from '../dist/person-texts.js';
 import { personViewEvidence } from './contract-processes/amendment019.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -6,6 +6,26 @@ import { OwnDocument, hashBytes } from '../dist/own-work-document.js';
 import { markdownBody } from '../dist/person-view.js';
 
 const id = '00000000-0000-0000-0000-000000000001';
+test('usage disclosures explain retention, sending and the choice after a failed log write', () => {
+  const base = { en: 'Constructed notice.', sv: 'Konstruerat meddelande.' };
+  for (const [language, opening, retention, sending, failure, reminder] of [
+    ['en', 'Developer mode is on.', /older than 30 days.*starts in the AI client with developer mode on/, /nothing is sent by itself/i, /work stops until you choose to continue without/, /reminded to send/],
+    ['sv', 'Utvecklarläge är på.', /äldre än 30 dagar.*startar i AI-klienten med utvecklarläget på/, /inget skickas av sig självt/i, /stannar arbetet tills du väljer att fortsätta utan/, /påminns om att skicka/],
+  ]) {
+    assert.ok(usageLocalDisclosure[language].startsWith(opening));
+    for (const text of [usageLocalDisclosure[language], usageSetupNotice(base, true)[language], usageSummary(base)[language]]) {
+      for (const fact of [retention, sending, failure, reminder]) assert.match(text, fact);
+      assert.doesNotMatch(text, /records activity|registrerar aktivitet|administrator|administratör|about you|om dig/i);
+    }
+  }
+  assert.match(usageSetupNotice(base, true).en, /normally comes only after its usage entry is saved/);
+  assert.match(usageSetupNotice(base, true).sv, /normalt först när dess post i användningsloggen är sparad/);
+  assert.deepEqual(usageSetupNotice(base, false), base);
+  for (const code of ['USAGE_REMOVAL_UNCONFIRMED', 'USAGE_UNAVAILABLE', 'USAGE_CHOICE_EXPIRED', 'USAGE_LOG_STOPPED'])
+    for (const text of Object.values(refusalTexts[code]))
+      assert.doesNotMatch(text, /administrator|administratör|about you|för dig|next opportunity|nästa tillfälle/i, code);
+});
+
 const header = `ps:\n  id: ${id}\n  origin: unknown\n  actor: learner\n  operation: ${id}\n  updated: 2026-11-05T00:00:00.000Z\n  created: 2026-11-05T00:00:00.000Z\n  metadata: 1\n  writer: sekundanten 0.0.11\n  normalisation: none\nparts: []\n`;
 for (const [name, content, expected] of [
   ['ordinary text', '# Constructed\n', undefined],

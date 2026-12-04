@@ -28,14 +28,14 @@ async function fixture(t) {
   const logs = await checkoutDiagnostics(t, 'nova-surface'), credential = await credentialEnvironment(t);
   const allowed = join(root, 'allowed');
   await mkdir(allowed);
-  async function connect(mode = 'local', elicitation, permitted, preload, route = 'client') {
+  async function connect(mode = 'local', elicitation, permitted, preload, route = 'client', readOnly = false) {
     const sdk = new Client({ name: 'nova-surface-proof', version: '1' },
       elicitation ? { capabilities: { elicitation: { form: {} } } } : undefined);
     if (elicitation) sdk.setRequestHandler(ElicitRequestSchema, elicitation);
     clients.push(sdk);
     await sdk.connect(new StdioClientTransport({ command: process.execPath,
       args: [...(preload ? ['--import', pathToFileURL(preload).href] : []), resolve('dist/index.js'), '--bundle', resolve('method-manifest.json'), '--mode', mode, '--client-label', 'fixture-surface',
-        '--log-dir', logs, '--route', route,
+        '--log-dir', logs, '--route', route, ...(readOnly ? ['--read-only', 'true'] : []),
         ...(permitted ? ['--workspace-parent', permitted] : [])],
       env: { ...process.env, ...credential, SEKUNDANTEN_STATE_DIR: join(root, 'state') }, cwd: process.cwd(), stderr: 'pipe' }));
     connectionKinds.set(sdk, { mode, route });
@@ -74,8 +74,10 @@ test('one native local session chooses root and workspace; the read-only box fol
     assert.equal(tool.annotations.idempotentHint, !delivery && tool.name !== 'usage_export_sek', tool.name);
   }
   const observer = await f.connect('local', undefined, undefined, undefined, 'shell');
-  assert.equal((await local.listTools()).tools.some(tool => tool.name === 'usage_export_sek'), true);
-  assert.equal((await observer.listTools()).tools.some(tool => tool.name === 'usage_export_sek'), false);
+  for (const name of ['usage_export_sek', 'usage_log_status_sek']) {
+    assert.equal((await local.listTools()).tools.some(tool => tool.name === name), true);
+    assert.equal((await observer.listTools()).tools.some(tool => tool.name === name), false);
+  }
   const before = await call(observer, 'describe_workspace_sek');
   const clientBefore = await call(local, 'sekundanten_start');
   assert.ok(before.importedMedia.inert.includes('application/xml'));
@@ -108,7 +110,11 @@ test('one native local session chooses root and workspace; the read-only box fol
   const boxDescription = await call(box, 'describe_workspace_sek');
   assert.equal(boxDescription.readOnly, true);
   assert.equal(boxDescription.cleanupAmendment, described.cleanupAmendment);
-  assert.deepEqual(boxDescription.personTexts, described.personTexts);
+  const boxPersonTexts = structuredClone(described.personTexts);
+  for (const code of ['USAGE_CHOICE_EXPIRED', 'USAGE_LOG_STOPPED', 'USAGE_REMOVAL_UNCONFIRMED', 'USAGE_UNAVAILABLE'])
+    delete boxPersonTexts.codes[code];
+  assert.deepEqual(boxDescription.personTexts, boxPersonTexts);
+  assert.ok(!Object.keys(boxDescription.personTexts.codes).some(code => code.startsWith('USAGE_')));
   for (const description of [before, described, boxDescription]) {
     assert.equal(description.language, 'sv');
     assert.deepEqual(Intl.getCanonicalLocales(description.language), ['sv']);
@@ -711,4 +717,14 @@ test('depth-five tree pages budget the complete decorated text and retain every 
   assert.deepEqual(paths, expected); assert.equal(new Set(paths).size, expected.length);
   assert.equal(withheld, reference.withheld);
   t.diagnostic(`Tree page text sizes: ${sizes.join(', ')} characters`);
+});
+
+test('local Reader keeps Teori available before setup without declaring saving', async t => {
+  const f = await fixture(t), sdk = await f.connect('local', undefined, undefined, undefined, 'shell', true);
+  const description = await call(sdk, 'describe_workspace_sek');
+  assert.equal(description.readOnly, true);
+  assert.equal(description.workspace, null);
+  assert.ok(description.components.some(component => component.label === 'Teori'));
+  assert.deepEqual(description.actions.map(action => action.tool), ['workspace_tree_sek', 'file_read_sek', 'method_read_sek']);
+  assert.equal(description.components.some(component => Object.hasOwn(component, 'addTarget')), false);
 });

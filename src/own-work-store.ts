@@ -191,7 +191,8 @@ export async function exclusiveFile(path: string, bytes: Buffer, published?: (id
   if (osMetadata(basename(path))) refuse('UNSAFE_PATH');
   return publishFile(path, bytes, { ...(published ? { published } : {}) });
 }
-async function boundedRead(path: string, maximum: number, prefix = false): Promise<Buffer> {
+interface ReadOptions { readOnly?: boolean }
+async function boundedRead(path: string, maximum: number, { prefix = false, readOnly = false }: ReadOptions & { prefix?: boolean } = {}): Promise<Buffer> {
   if (process.platform !== 'win32') {
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -208,12 +209,14 @@ async function boundedRead(path: string, maximum: number, prefix = false): Promi
   const handle = await openRegular(path).catch(error => { if (error.code === 'UNSAFE_FILE') refuse('UNSUPPORTED_FILE'); throw error; });
   return withCleanup(async () => {
     const stat = supportedIdentity(await handle.stat());
+    if (readOnly && stat.nlink !== 1) refuse('NOT_FOUND');
     if (!stat.isFile() || !prefix && stat.size > maximum) refuse('UNSUPPORTED_FILE');
     const buffer = Buffer.alloc(maximum + 1);
     let used = 0;
     while (used < buffer.length) { const result = await handle.read(buffer, used, buffer.length - used); if (!result.bytesRead) break; used += result.bytesRead; }
     if (!prefix && used > maximum) refuse('DOCUMENT_TOO_LARGE');
-    await verifyRegular(path, handle);
+    const after = await verifyRegular(path, handle);
+    if (readOnly && after.nlink !== 1n) refuse('NOT_FOUND');
     return buffer.subarray(0, used);
   }, () => handle.close());
 }
@@ -243,18 +246,23 @@ export class OwnWorkStore {
   private readonly materialDirectories = new Map<string, Identity>();
   private heldLock: LockRelease | undefined;
   private readonly windowsMaterialDirectories = new Map<string, Identity>();
+  // Keep the connection's read policy through service-file reads and selected course stores.
   private constructor(readonly root: string, private readonly layout: Layout, private readonly markerDigest: string,
-    private readonly fault: ((phase: string) => void) | undefined, private readonly caller: Caller = stdioCaller, private readonly validatedCreations = new Map<string, BigIntStats>()) {}
-  static async connect(path: string, fault?: (phase: string) => void, caller: Caller = stdioCaller) {
+    private readonly fault: ((phase: string) => void) | undefined, private readonly caller: Caller = stdioCaller, private readonly validatedCreations = new Map<string, BigIntStats>(), private readonly readOptions: ReadOptions = {}) {}
+  private get readOnly() { return this.readOptions.readOnly ?? false; }
+  private readBounded(path: string, maximum: number, options: { prefix?: boolean } = {}) {
+    return boundedRead(path, maximum, { ...options, ...this.readOptions });
+  }
+  static async connect(path: string, fault?: (phase: string) => void, caller: Caller = stdioCaller, readOptions: ReadOptions = {}) {
     if (process.platform !== 'win32') {
       const root = resolve(path);
       if (await realpath(root) !== root) refuse('UNSAFE_ROOT');
-      const markerBytes = await boundedRead(join(root, '.sekundanten-workspace.json'), 16 * 1024);
+      const markerBytes = await boundedRead(join(root, '.sekundanten-workspace.json'), 16 * 1024, readOptions);
       const marker = markerSchema.safeParse(JSON.parse(markerBytes.toString('utf8')));
       if (!marker.success || marker.data.root !== root) refuse('WORKSPACE_NOT_PROVISIONED');
       if (new Set(marker.data.documents.map(document => document.objectId)).size !== 2 || new Set(marker.data.documents.map(document => document.path)).size !== 2 || marker.data.documents.some(document => document.objectId === marker.data.result.objectId)) refuse('INVALID_CATALOGUE');
       const store = new OwnWorkStore(root, { purpose: 'synthetic-development', storeId: marker.data.storeId, markerPath: '.sekundanten-workspace.json', markerLimit: 16 * 1024,
-        journal: '.journal', documents: marker.data.documents, source: marker.data.source, result: marker.data.result }, hashBytes(markerBytes), fault, caller);
+        journal: '.journal', documents: marker.data.documents, source: marker.data.source, result: marker.data.result }, hashBytes(markerBytes), fault, caller, undefined, readOptions);
       if (!(await lstat(await store.safePath('.journal'))).isDirectory()) refuse('JOURNAL_UNAVAILABLE');
       for (const item of [...marker.data.documents, marker.data.source, marker.data.result]) await store.safePath(item.path);
       const pinnedRoot = supportedIdentity(await lstat(root, { bigint: true })); store.materialDirectories.set(root, pinnedRoot);
@@ -265,12 +273,12 @@ export class OwnWorkStore {
     await supportedLocation(path);
     const root = resolve(path);
     if (!samePath(await realpath(root), root)) refuse('UNSAFE_ROOT');
-    const markerBytes = await boundedRead(join(root, '.sekundanten-workspace.json'), 16 * 1024);
+    const markerBytes = await boundedRead(join(root, '.sekundanten-workspace.json'), 16 * 1024, readOptions);
     const marker = markerSchema.safeParse(JSON.parse(markerBytes.toString('utf8')));
     if (!marker.success || !samePath(marker.data.root, root)) refuse('WORKSPACE_NOT_PROVISIONED');
     if (new Set(marker.data.documents.map(document => document.objectId)).size !== 2 || new Set(marker.data.documents.map(document => document.path)).size !== 2 || marker.data.documents.some(document => document.objectId === marker.data.result.objectId)) refuse('INVALID_CATALOGUE');
     const store = new OwnWorkStore(root, { purpose: 'synthetic-development', storeId: marker.data.storeId, markerPath: '.sekundanten-workspace.json', markerLimit: 16 * 1024,
-      journal: '.journal', documents: marker.data.documents, source: marker.data.source, result: marker.data.result }, hashBytes(markerBytes), fault, caller);
+      journal: '.journal', documents: marker.data.documents, source: marker.data.source, result: marker.data.result }, hashBytes(markerBytes), fault, caller, undefined, readOptions);
     if (!(await lstat(await store.safePath('.journal'))).isDirectory()) refuse('JOURNAL_UNAVAILABLE');
     for (const item of [...marker.data.documents, marker.data.source, marker.data.result]) await store.safePath(item.path);
     store.windowsMaterialDirectories.set(root, supportedIdentity(await lstat(root, { bigint: true })));
@@ -280,17 +288,17 @@ export class OwnWorkStore {
    * Her folder, completed by init and bound by the runtime check. `own` is the layout's own-material folder; the store id is
    * the init marker's workspace identity. Connection only reads; journal directories wait for an authorised write.
    */
-  static async connectFolder(path: string, own: string, ref: string, fault?: (phase: string) => void, caller: Caller = stdioCaller) {
+  static async connectFolder(path: string, own: string, ref: string, fault?: (phase: string) => void, caller: Caller = stdioCaller, readOptions: ReadOptions = {}) {
     const courseLayout = await loadCourseLayout(fileURLToPath(new URL('../', import.meta.url)));
     const courseKinds = await loadCourseKinds(fileURLToPath(new URL('../', import.meta.url)));
     if (process.platform !== 'win32') {
       const root = resolve(path);
       if (await realpath(root) !== root) refuse('UNSAFE_ROOT');
-      const markerBytes = await boundedRead(join(root, '.sekundanten.json'), 64 * 1024);
+      const markerBytes = await boundedRead(join(root, '.sekundanten.json'), 64 * 1024, readOptions);
       const marker = initMarkerSchema.safeParse(JSON.parse(markerBytes.toString('utf8')));
       if (!marker.success || marker.data.workspace !== ref || !isUuid(ref.slice('workspace:'.length))) refuse('WORKSPACE_NOT_PROVISIONED');
       const store = new OwnWorkStore(root, { purpose: 'learner-folder', storeId: ref.slice('workspace:'.length), markerPath: '.sekundanten.json', markerLimit: 64 * 1024,
-        journal: '_system/own-work/journal', own, created: '_system/own-work/created', courseLayout, courseKinds }, hashBytes(markerBytes), fault, caller);
+        journal: '_system/own-work/journal', own, created: '_system/own-work/created', courseLayout, courseKinds }, hashBytes(markerBytes), fault, caller, undefined, readOptions);
       const folder = await lstat(await store.safePath(own), { bigint: true }).catch(error => { if (unsupportedDrive(error)) throw error; return undefined; });
       if (folder) supportedIdentity(folder);
       if (!folder?.isDirectory()) refuse('WORKSPACE_NOT_PROVISIONED');
@@ -304,11 +312,11 @@ export class OwnWorkStore {
     await supportedLocation(path);
     const root = resolve(path);
     if (!samePath(await realpath(root), root)) refuse('UNSAFE_ROOT');
-    const markerBytes = await boundedRead(join(root, '.sekundanten.json'), 64 * 1024);
+    const markerBytes = await boundedRead(join(root, '.sekundanten.json'), 64 * 1024, readOptions);
     const marker = initMarkerSchema.safeParse(JSON.parse(markerBytes.toString('utf8')));
     if (!marker.success || marker.data.workspace !== ref || !isUuid(ref.slice('workspace:'.length))) refuse('WORKSPACE_NOT_PROVISIONED');
     const store = new OwnWorkStore(root, { purpose: 'learner-folder', storeId: ref.slice('workspace:'.length), markerPath: '.sekundanten.json', markerLimit: 64 * 1024,
-      journal: '_system/own-work/journal', own, created: '_system/own-work/created', courseLayout, courseKinds }, hashBytes(markerBytes), fault, caller);
+      journal: '_system/own-work/journal', own, created: '_system/own-work/created', courseLayout, courseKinds }, hashBytes(markerBytes), fault, caller, undefined, readOptions);
     const folder = await lstat(await store.safePath(own), { bigint: true }).catch(error => { if (unsupportedDrive(error)) throw error; return undefined; });
     if (folder) supportedIdentity(folder);
     if (!folder?.isDirectory()) refuse('WORKSPACE_NOT_PROVISIONED');
@@ -438,10 +446,10 @@ export class OwnWorkStore {
     try {
       await this.verify(); await this.verifyDirectoryBinding(this.root);
       const own = folder ? `${course}/${folder}` : course;
-      const selected = new OwnWorkStore(this.root, { ...this.layout, own }, this.markerDigest, this.fault, this.caller, this.validatedCreations);
+      const selected = new OwnWorkStore(this.root, { ...this.layout, own }, this.markerDigest, this.fault, this.caller, this.validatedCreations, this.readOptions);
       for (const [path, identity] of this.materialDirectories) selected.materialDirectories.set(path, identity);
       for (const [path, identity] of this.windowsMaterialDirectories) selected.windowsMaterialDirectories.set(path, identity);
-      const bytes = await boundedRead(await selected.safePath(`${course}/_system/kurs.json`), 64 * 1024);
+      const bytes = await selected.readBounded(await selected.safePath(`${course}/_system/kurs.json`), 64 * 1024);
       const record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       const reserved = record.layout === undefined ? this.layout.courseLayout?.earlier.find(earlier => earlier.layout === '1')?.reserved
         : record.layout === '2' ? this.layout.courseLayout?.reserved : undefined;
@@ -514,7 +522,7 @@ export class OwnWorkStore {
     };
     let folderKindsReadable = true, recorded: Record<string, string> = {};
     try {
-      const bytes = await boundedRead(await this.safePath(`${course}/_system/folder-kinds.json`), folderKindsLimit);
+      const bytes = await this.readBounded(await this.safePath(`${course}/_system/folder-kinds.json`), folderKindsLimit);
       recorded = folderKindsSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))).folders;
     } catch (error) {
       if (unsupportedDrive(error)) throw error;
@@ -559,11 +567,11 @@ export class OwnWorkStore {
   }
   async verify() {
     await this.heldLock?.verify();
-    if (hashBytes(await boundedRead(await this.safePath(this.layout.markerPath), this.layout.markerLimit)) !== this.markerDigest) refuse('WORKSPACE_BINDING_CHANGED');
+    if (hashBytes(await this.readBounded(await this.safePath(this.layout.markerPath), this.layout.markerLimit)) !== this.markerDigest) refuse('WORKSPACE_BINDING_CHANGED');
     if (this.layout.course) {
       for (const [path] of [...this.materialDirectories, ...this.windowsMaterialDirectories])
         await this.verifyDirectoryBinding(path === this.root ? this.root : await this.safePath(relative(this.root, path).split('\\').join('/')));
-      if (hashBytes(await boundedRead(await this.safePath(`${this.layout.course.folder}/_system/kurs.json`), 64 * 1024)) !== this.layout.course.digest) refuse('WORKSPACE_BINDING_CHANGED');
+      if (hashBytes(await this.readBounded(await this.safePath(`${this.layout.course.folder}/_system/kurs.json`), 64 * 1024)) !== this.layout.course.digest) refuse('WORKSPACE_BINDING_CHANGED');
     }
   }
   private courseReceipt(ref?: string | null) {
@@ -592,7 +600,7 @@ export class OwnWorkStore {
       let document: OwnDocument;
       let bytes: Buffer | undefined;
       try {
-        bytes = await boundedRead(await this.safePath(`${own}/${item.name}`), documentLimit, true);
+        bytes = await this.readBounded(await this.safePath(`${own}/${item.name}`), documentLimit, { prefix: true });
         document = new OwnDocument(bytes);
       }
       catch (error) {
@@ -655,7 +663,7 @@ export class OwnWorkStore {
   private grant(actor: Actor, write = false) { if (write && actor !== 'learner') refuse('FORBIDDEN'); }
   // Historical operations establish folder identities even when their current Markdown file is absent or unreadable.
   // Scope, duplicate identities and synthetic catalogue permissions still apply before consulting the journal.
-  private async targetIdentity(target: Target, write = false, readUncertainty = false) {
+  private async targetIdentity(target: Target, { write = false, readUncertainty = false }: { write?: boolean; readUncertainty?: boolean } = {}) {
     await this.verify();
     if (target.serviceId !== serviceId || target.workspaceId !== this.layout.storeId) refuse('SCOPE_MISMATCH');
     const { documents, duplicates, damaged } = await this.catalogue();
@@ -676,8 +684,8 @@ export class OwnWorkStore {
     if (write && document && !document.editable) refuse('READ_ONLY_RESOURCE');
     return document;
   }
-  private async target(target: Target, write = false) {
-    const document = await this.targetIdentity(target, write, !write);
+  private async target(target: Target, { write = false }: { write?: boolean } = {}) {
+    const document = await this.targetIdentity(target, { write, readUncertainty: !write });
     if (!document) refuse('NOT_FOUND');
     return { ...document, path: await this.safePath(document.path) };
   }
@@ -687,7 +695,7 @@ export class OwnWorkStore {
       if (item.format === 'older') continue;
       const path = await this.safePath(item.path);
       let bytes: Buffer;
-      try { bytes = await boundedRead(path, documentLimit); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+      try { bytes = await this.readBounded(path, documentLimit); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
       const document = new OwnDocument(bytes);
       document.validateIdentity(item.objectId);
       if (ids.has(document.metadata.id)) refuse('DUPLICATE_IDENTITY');
@@ -698,7 +706,7 @@ export class OwnWorkStore {
   get ownFolder(): string | undefined { return this.layout.own; }
   async describe(actor: Actor, language?: string | null) {
     await this.verify();
-    const older = this.layout.own !== undefined && await inspectStudyFolder(this.root, `workspace:${this.layout.storeId}`) === 'older';
+    const older = this.layout.own !== undefined && await inspectStudyFolder(this.root, `workspace:${this.layout.storeId}`, this.readOptions) === 'older';
     return { serviceId, workspaceId: this.layout.storeId, runtimeId: this.runtimeId, actor,
       ...(older ? { personTexts: olderStudyFolder, message: olderStudyFolder[personLanguage(language)], personView: firstSentenceView('/personTexts') } : {}),
       capabilities: { list: true, read: true, commit: !older && actor === 'learner', operationRead: true, operationRecover: actor === 'learner', create: !older && this.layout.created !== undefined && actor === 'learner' },
@@ -707,12 +715,14 @@ export class OwnWorkStore {
       concurrency: 'cooperating_local_writers_and_sequential_external_edits', authentication: 'trusted_local_process_configuration', purpose: this.layout.purpose,
       ...(this.layout.own ? { folder: this.layout.own } : {}) };
   }
-  async read(target: Target, actor: Actor, includeContent = false) {
+  async read(target: Target, actor: Actor, { includeContent = false }: { includeContent?: boolean } = {}) {
+    const readOnly = this.readOnly;
     this.grant(actor);
-    await this.checkScope(target); await this.prepareMaterialRead();
+    await this.checkScope(target);
+    if (!readOnly) await this.prepareMaterialRead();
     const entry = await this.target(target);
     if (entry.format === 'older') {
-      const document = new OlderWorkDocument(await boundedRead(entry.path, documentLimit)); document.validateIdentity(target.objectId);
+      const document = new OlderWorkDocument(await this.readBounded(entry.path, documentLimit)); document.validateIdentity(target.objectId);
       return resolvedRead({ target, format: 'older' as const, revision: null, body: document.body,
         ...(includeContent ? { content: document.body } : {}), properties: document.properties,
         propertyEditable: Object.fromEntries(Object.keys(document.properties).map(key => [key, false])), blocks: [],
@@ -720,11 +730,11 @@ export class OwnWorkStore {
         personTexts: olderOwnWork, message: olderOwnWork.sv }, relative(this.root, entry.path).split('\\').join('/'));
     }
     await this.identities();
-    const document = new OwnDocument(await boundedRead(entry.path, documentLimit));
+    const document = new OwnDocument(await this.readBounded(entry.path, documentLimit));
     document.validateIdentity(target.objectId);
     // Her folder has no seeded source, so no block in it can be verified as an exact excerpt.
     const source = this.layout.source;
-    const sourceBytes = source ? await boundedRead(await this.safePath(source.path), documentLimit) : undefined;
+    const sourceBytes = source ? await this.readBounded(await this.safePath(source.path), documentLimit) : undefined;
     const sourceValid = !!source && !!sourceBytes && hashBytes(sourceBytes) === source.sha256;
     for (const block of document.blocks) {
       const part = document.parts.find(part => part.id === block.id)!;
@@ -733,15 +743,16 @@ export class OwnWorkStore {
       else block.diagnostics.push('source_binding_unverified');
     }
     return resolvedRead({ target, revision: document.revision, body: document.text.slice(document.bodyOffset), ...(includeContent ? { content: document.text } : {}), properties: document.properties,
-      propertyEditable: Object.fromEntries(Object.entries(document.propertyEditable).map(([key, allowed]) => [key, allowed && entry.editable && actor === 'learner'])),
-      blocks: document.blocks.map(block => ({ ...block, sourceRelation: block.origin === 'source' ? 'exact_excerpt' : block.sourceRefs.length ? 'historical_or_unverified' : 'none', editable: block.editable && entry.editable && actor === 'learner' })), diagnostics: document.diagnostics,
-      editable: entry.editable && actor === 'learner', role: entry.role,
+      propertyEditable: Object.fromEntries(Object.entries(document.propertyEditable).map(([key, allowed]) => [key, !readOnly && allowed && entry.editable && actor === 'learner'])),
+      blocks: document.blocks.map(block => ({ ...block, sourceRelation: block.origin === 'source' ? 'exact_excerpt' : block.sourceRefs.length ? 'historical_or_unverified' : 'none', editable: !readOnly && block.editable && entry.editable && actor === 'learner' })), diagnostics: document.diagnostics,
+      editable: !readOnly && entry.editable && actor === 'learner', role: entry.role,
       relatedResult: entry.role === 'master' && this.layout.result ? this.ref(this.layout.result.objectId) : null }, relative(this.root, entry.path).split('\\').join('/'));
   }
   async list(workspaceId: string, actor: Actor, page: { limit?: number | undefined; cursor?: string | undefined } = {}) {
+    const readOnly = this.readOnly;
     this.grant(actor); await this.verify();
     if (workspaceId !== this.layout.storeId) refuse('SCOPE_MISMATCH');
-    await this.prepareMaterialRead();
+    if (!readOnly) await this.prepareMaterialRead();
     const limit = page.limit ?? 100;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) refuse('INVALID_INPUT');
     const stamp = JSON.stringify([this.root, this.markerDigest, this.layout.own ?? null, actor, limit]);
@@ -767,9 +778,9 @@ export class OwnWorkStore {
           editable: false, format: 'older', revision: null, role: entry.role });
         continue;
       }
-      const document = catalogue.parsed.get(entry.path) ?? new OwnDocument(await boundedRead(await this.safePath(entry.path), documentLimit));
+      const document = catalogue.parsed.get(entry.path) ?? new OwnDocument(await this.readBounded(await this.safePath(entry.path), documentLimit));
       document.validateIdentity(entry.objectId);
-      documents.push({ target: this.ref(entry.objectId), title: document.properties.title ?? '', editable: !catalogue.duplicates.has(entry.objectId) && entry.editable && actor === 'learner', role: entry.role, revision: document.revision, name: basename(entry.path), path: entry.path });
+      documents.push({ target: this.ref(entry.objectId), title: document.properties.title ?? '', editable: !readOnly && !catalogue.duplicates.has(entry.objectId) && entry.editable && actor === 'learner', role: entry.role, revision: document.revision, name: basename(entry.path), path: entry.path });
     }
     const warnings = [...(this.layout.course ? [courseListFolder(this.layout.own!)] : []), ...(catalogue.copies.length ? [duplicateIdentity] : []), ...(catalogue.older.size ? [olderOwnWork] : []), ...(catalogue.damaged.length ? [damagedOwnWork] : [])];
     const personTexts = { sv: warnings.map(texts => texts.sv).join(' '), en: warnings.map(texts => texts.en).join(' ') };
@@ -781,7 +792,7 @@ export class OwnWorkStore {
     const result = this.layout.result;
     if (!result) refuse('NOT_FOUND');
     if (target.serviceId !== serviceId || target.workspaceId !== this.layout.storeId || target.objectId !== result.objectId) refuse('SCOPE_MISMATCH');
-    const bytes = await boundedRead(await this.safePath(result.path), documentLimit);
+    const bytes = await this.readBounded(await this.safePath(result.path), documentLimit);
     if (hashBytes(bytes) !== result.sha256) refuse('IMMUTABLE_RESULT_CHANGED');
     return { target, result: JSON.parse(bytes.toString('utf8')) as unknown };
   }
@@ -825,8 +836,8 @@ export class OwnWorkStore {
     if (!stat.isDirectory() || expected && !sameIdentity(stat, expected)) refuse('WORKSPACE_BINDING_CHANGED');
     return stat;
   }
-  /** Unlike the public catalogue, this scan never interprets an unreadable candidate as absence. */
-  private async strictCatalogue(settledRead = false): Promise<CatalogueEvidence> {
+  /** Unreadable candidates retain uncertainty; Reader connections omit multi-link files before reading. */
+  private async strictCatalogue({ settledRead = false }: { settledRead?: boolean } = {}): Promise<CatalogueEvidence> {
     await this.verify(); await this.verifyDirectoryBinding(this.root);
     const own = this.layout.own;
     const folder = own ? await this.safePath(own) : this.root;
@@ -840,7 +851,8 @@ export class OwnWorkStore {
       try {
         const path = await this.safePath(candidate.path), stat = await lstat(path);
         if (!this.layout.documents && !stat.isFile()) { uncertain ||= stat.isSymbolicLink(); continue; }
-        bytes = await boundedRead(path, documentLimit, !this.layout.documents);
+        if (this.readOnly && stat.nlink !== 1) continue;
+        bytes = await this.readBounded(path, documentLimit, { prefix: !this.layout.documents });
         if (bytes.length > documentLimit) {
           // A bounded prefix with frontmatter cannot rule out a native service mapping.
           uncertain ||= /^\uFEFF?---\r?\n/.test(bytes.toString('utf8'));
@@ -873,9 +885,9 @@ export class OwnWorkStore {
     }
     return { documents: found, duplicates, uncertain, folder, stat: after };
   }
-  private async strictTarget(target: Target, settledRead = false): Promise<Entry | undefined> {
+  private async strictTarget(target: Target, { settledRead = false }: { settledRead?: boolean } = {}): Promise<Entry | undefined> {
     await this.checkScope(target);
-    const scan = await this.strictCatalogue(settledRead);
+    const scan = await this.strictCatalogue({ settledRead });
     await this.verifyDirectoryBinding(this.root);
     const current = await this.verifyDirectoryBinding(scan.folder);
     if (!sameIdentity(scan.stat, current)) refuse('WORKSPACE_BINDING_CHANGED');
@@ -1001,7 +1013,7 @@ export class OwnWorkStore {
   private async operation(operationId: string, effect: 'none' | 'unknown' = 'unknown'): Promise<JournalEntry | null> {
     const path = await this.operationPath(operationId);
     let bytes: Buffer;
-    try { bytes = await boundedRead(path, 2 * 1024 * 1024); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; if (unsupportedDrive(error)) throw error; throw new OwnWorkError('UNREADABLE_OPERATION', effect); }
+    try { bytes = await this.readBounded(path, 2 * 1024 * 1024); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; if (unsupportedDrive(error)) throw error; throw new OwnWorkError('UNREADABLE_OPERATION', effect); }
     try {
       const entry = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)) as JournalEntry;
       refuseOlderSaveRecord(entry, effect, 'change');
@@ -1135,7 +1147,7 @@ export class OwnWorkStore {
     let refusal: Refusal | undefined;
     let prepared: Operation | undefined;
     try {
-      let identity = await this.targetIdentity(request.target, true);
+      let identity = await this.targetIdentity(request.target, { write: true });
       // A known id binds the original request digest. A request too deep to digest cannot replay that intention.
       const earlier = await this.operation(request.operationId);
       const requestDigest = withinNesting(request) ? hashBytes(canonical({ actor, request })) : undefined;
@@ -1149,7 +1161,7 @@ export class OwnWorkStore {
       }
       // A fresh edit must not describe an admitted but unreadable document as a missing save.
       // Historical route and digest checks above retain priority over this uncertainty diagnosis.
-      if (!identity) identity = await this.targetIdentity(request.target, true, true);
+      if (!identity) identity = await this.targetIdentity(request.target, { write: true, readUncertainty: true });
       if (!identity) refuse('NOT_FOUND');
       if (!identity.editable) refuse('READ_ONLY_RESOURCE');
       const entry = { ...identity, path: await this.safePath(identity.path) };
@@ -1163,7 +1175,7 @@ export class OwnWorkStore {
       const records = await this.journalRecords();
       if (records.length >= recordLimit) refuse('JOURNAL_CAPACITY');
       await this.identities();
-      const before = await boundedRead(entry.path, documentLimit);
+      const before = await this.readBounded(entry.path, documentLimit);
       const document = new OwnDocument(before); document.validateIdentity(request.target.objectId);
       const at = receiptDetails.at < document.metadata.created ? document.metadata.created : receiptDetails.at;
       receiptDetails.at = at;
@@ -1190,12 +1202,12 @@ export class OwnWorkStore {
       let publicationFailure: unknown;
       try {
         await exclusiveFile(temporary, mutation.bytes, identity => { temporaryIdentity = identity; });
-        await this.target(request.target, true); await this.identities();
-        const observedRevision = hashBytes(await boundedRead(entry.path, documentLimit));
+        await this.target(request.target, { write: true }); await this.identities();
+        const observedRevision = hashBytes(await this.readBounded(entry.path, documentLimit));
         if (observedRevision !== document.revision) { operation = this.conflicted(operation, observedRevision); await this.writeOperation(operation); return this.outcome(operation); }
         publicationStarted = true;
         if (this.publicationPlatform === 'win32') await replaceOwnWorkFile(temporary, entry.path, document.revision, async () => {
-          await this.target(request.target, true); await this.identities();
+          await this.target(request.target, { write: true }); await this.identities();
         }, this.publicationPlatform); else { await this.heldLock?.verify(); await rename(temporary, entry.path); }
         publishedUsageEdit('changed', 'own-work');
         await synchroniseDirectory(dirname(entry.path)); this.fault?.('after_published');
@@ -1239,10 +1251,10 @@ export class OwnWorkStore {
     const entry = await this.strictTarget(operation.target);
     if (!entry) return undefined;
     const path = await this.safePath(entry.path), folder = dirname(path);
-    if (hashBytes(await boundedRead(path, documentLimit)) !== operation.beforeRevision) return undefined;
+    if (hashBytes(await this.readBounded(path, documentLimit)) !== operation.beforeRevision) return undefined;
     if ((await readdir(folder)).some(temporaryName)) return undefined;
     await this.verify(); await this.verifyDirectoryBinding(folder);
-    if (hashBytes(await boundedRead(path, documentLimit)) !== operation.beforeRevision) return undefined;
+    if (hashBytes(await this.readBounded(path, documentLimit)) !== operation.beforeRevision) return undefined;
     const settled: Refusal = { format: 2, state: 'refused', target: operation.target, operationId: operation.operationId,
       actor: operation.actor, requestDigest: operation.requestDigest, ...(operation.receiptDetails ? { receiptDetails: operation.receiptDetails } : {}), code: 'NOT_SAVED', effect: 'none',
       ...('caller' in operation ? { caller: operation.caller } : {}) };
@@ -1257,8 +1269,8 @@ export class OwnWorkStore {
       const resultingRevision = operation.resultingRevision!;
       let bytes: Buffer; let path: string;
       try {
-        path = (await this.target(operation.target, true)).path;
-        bytes = await boundedRead(path, documentLimit);
+        path = (await this.target(operation.target, { write: true })).path;
+        bytes = await this.readBounded(path, documentLimit);
         const document = new OwnDocument(bytes); document.validateIdentity(operation.target.objectId);
         if (document.metadata.operation !== operation.operationId || hashBytes(bytes) !== resultingRevision) return operation;
       } catch (error) { if (unsupportedDrive(error)) throw error; return operation; }
@@ -1297,7 +1309,7 @@ export class OwnWorkStore {
   // Creation records retain original receipt names; replay resolves the live name by document identity.
   private async createdRecord(path: string, effect: 'none' | 'unknown' = 'unknown'): Promise<Created | DeletedRecord | null> {
     let bytes: Buffer;
-    try { bytes = await boundedRead(path, 2 * 1024 * 1024); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; if (unsupportedDrive(error)) throw error; throw new OwnWorkError('UNREADABLE_OPERATION', effect); }
+    try { bytes = await this.readBounded(path, 2 * 1024 * 1024); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; if (unsupportedDrive(error)) throw error; throw new OwnWorkError('UNREADABLE_OPERATION', effect); }
     try {
       const record = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)) as Created | DeletedRecord;
       refuseOlderSaveRecord(record, effect, 'creation');
@@ -1345,7 +1357,7 @@ export class OwnWorkStore {
     if (!this.admitsRecordedRef(record.ref)) return null;
     // Lookup has no writer lock: a prepared save may still be about to publish.
     if (record.state === 'prepared') return { state: 'unknown', effect: 'unknown' };
-    const live = await this.strictTarget(record.target, true);
+    const live = await this.strictTarget(record.target, { settledRead: true });
     if (!live) this.deleted();
     return this.creationOutcome(record);
   }
@@ -1372,7 +1384,7 @@ export class OwnWorkStore {
     if (!operation) return null;
     if (operation.actor !== actor) return null;
     const selected = await this.recordedLocation(operation.receiptDetails?.ref);
-    const live = operation.state === 'refused' ? await selected.refusedTarget(operation.target) : await selected.strictTarget(operation.target, true);
+    const live = operation.state === 'refused' ? await selected.refusedTarget(operation.target) : await selected.strictTarget(operation.target, { settledRead: true });
     if (!live) this.deleted();
     if (operation.state === 'prepared' || operation.state === 'unconfirmed') return { state: 'unknown', effect: 'unknown' };
     if (operation.state === 'refused' || operation.state === 'conflict') return selected.outcome(operation);
@@ -1414,7 +1426,7 @@ export class OwnWorkStore {
   }
   private async folderRecord(operationId: string): Promise<FolderRecord | null> {
     let bytes: Buffer;
-    try { bytes = await boundedRead(await this.safePath(`_system/own-work/folders/${operationId}.json`), 16 * 1024); }
+    try { bytes = await this.readBounded(await this.safePath(`_system/own-work/folders/${operationId}.json`), 16 * 1024); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
     try {
       const record = folderRecordSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
@@ -1446,7 +1458,7 @@ export class OwnWorkStore {
   }
   private async readFolderKinds(path: string): Promise<z.infer<typeof folderKindsSchema>> {
     let bytes: Buffer | undefined;
-    try { bytes = await boundedRead(path, folderKindsLimit); }
+    try { bytes = await this.readBounded(path, folderKindsLimit); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     return bytes === undefined ? { format: 'sek-folder-kinds-1', folders: {} }
       : folderKindsSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
@@ -1611,7 +1623,7 @@ export class OwnWorkStore {
         if (publication) {
           await this.verify(); await exclusiveFile(path, publication, () => { publicationStarted = true; publishedUsageEdit('added', 'own-work'); });
         } else {
-          if (hashBytes(await boundedRead(path, documentLimit)) !== record.revision) throw new OwnWorkError('UNRESOLVED_OPERATION', 'unknown');
+          if (hashBytes(await this.readBounded(path, documentLimit)) !== record.revision) throw new OwnWorkError('UNRESOLVED_OPERATION', 'unknown');
           if (process.platform === 'win32') await flushFile(path);
           else { const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW); try { await handle.sync(); } finally { await handle.close(); } }
         }

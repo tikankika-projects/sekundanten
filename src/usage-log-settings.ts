@@ -1,0 +1,35 @@
+import { clients, codes, documentKinds, documentWritingTools } from './usage-log.js';
+import { loggedTools } from './workspace-logs.js';
+import { familyTexts, type UsageSettings } from './vendor/usage-log/src/usage-log.js';
+
+/** Construct family settings without opening the log or initialising workspace state. */
+export function usageLogSettings({ version, stateDirectory, logDirectory, developerMode, mode, check }: {
+  version: string;
+  stateDirectory: string;
+  logDirectory?: string;
+  developerMode: string | undefined;
+  mode: 'local' | 'box';
+  check?: UsageSettings['check'];
+}): UsageSettings {
+  return {
+    serviceName: 'Sekundanten',
+    serviceVersion: version,
+    toolSuffix: 'sek',
+    usageFolderName: 'sekundanten',
+    tools: loggedTools.filter(tool => !['usage_log_choice_sek', 'usage_log_status_sek', 'usage_export_sek', 'usage_notice_acknowledge_sek', 'usage_logging_stop_sek', 'unknown_tool'].includes(tool)),
+    writingTools: documentWritingTools,
+    documentKinds,
+    clients,
+    outcomes: ['ok', 'error'],
+    codes: [...codes],
+    fallbackCode: 'INTERNAL_ERROR',
+    stateDirectory,
+    ...(logDirectory !== undefined ? { logDirectory } : {}),
+    sharing: 'per-process',
+    capacityBytes: 2 * 1024 * 1024,
+    ...(check ? { check } : {}),
+    texts: familyTexts('Sekundanten'),
+    enabled: developerMode === 'true' && mode === 'local',
+    explicit: developerMode !== undefined,
+  };
+}

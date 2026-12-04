@@ -129,13 +129,13 @@ for (const site of ['pointer describe', 'binding describe']) test(`pointer refre
   assert.equal(await fs.readFile(join(root, 'Fabricated.txt'), 'utf8'), 'Fabricated bytes.\n');
 });
 
-for(const route of ['client','shell'])for(const mode of ['local','box'])test(`every offered ${route}/${mode} tool contains a raw state-folder failure without paths and recovers in the same session`,{timeout: testTime(60_000)},async t=>{
+for(const [route,mode,readOnly] of [['client','local',false],['shell','local',false],['client','box',false],['shell','box',false],['shell','local',true]])test(`every offered ${route}/${mode}${readOnly ? '/read-only' : ''} tool contains a raw state-folder failure without paths and recovers in the same session`,{timeout: testTime(60_000)},async t=>{
   const {parent,root,init,made}=await fixture(t),trigger=join(parent,'state-fault'),hits=join(parent,'state-fault-hits'),preload=join(parent,'raw-state-fault.mjs');
   const sentinel=join(parent,'fabricated-private-path');
   await fs.writeFile(preload,`import fs from 'node:fs/promises';import {syncBuiltinESMExports} from 'node:module';
 const inspect=fs.lstat;fs.lstat=async(name,...args)=>{if(String(name)===${JSON.stringify(init.config.stateDir)}&&await fs.access(${JSON.stringify(trigger)}).then(()=>true,()=>false)){await fs.appendFile(${JSON.stringify(hits)},'hit\\n');throw Object.assign(new Error('EACCES: fabricated lstat '+${JSON.stringify(sentinel)}),{code:'EACCES',path:${JSON.stringify(sentinel)},syscall:'lstat'});}return inspect(name,...args);};syncBuiltinESMExports();`);
   const sdk=new Client({name:'fabricated-raw-failure',version:'1'});connections.get(t).push(sdk);
-  const transport=new StdioClientTransport({command:process.execPath,args:['--import',pathToFileURL(preload).href,resolve('dist/index.js'),'--bundle',resolve('method-manifest.json'),'--workspace-parent',parent,'--route',route,'--mode',mode,'--client-label','fabricated-reader','--log-dir',await checkoutDiagnostics(t,'raw-failure')],env:{...process.env,...await credentialEnvironment(t),SEKUNDANTEN_STATE_DIR:init.config.stateDir},cwd:process.cwd(),stderr:'pipe'});
+  const transport=new StdioClientTransport({command:process.execPath,args:['--import',pathToFileURL(preload).href,resolve('dist/index.js'),'--bundle',resolve('method-manifest.json'),'--workspace-parent',parent,'--route',route,'--mode',mode,...(readOnly?['--read-only','true']:[]),'--client-label','fabricated-reader','--log-dir',await checkoutDiagnostics(t,'raw-failure')],env:{...process.env,...await credentialEnvironment(t),SEKUNDANTEN_STATE_DIR:init.config.stateDir},cwd:process.cwd(),stderr:'pipe'});
   let stderr='';transport.stderr.on('data',chunk=>{stderr+=chunk;});try{await sdk.connect(transport);}catch(error){throw new Error('Fabricated connection failed: '+stderr,{cause:error});}
   const call=async(name,args={})=>{const reply=await sdk.callTool({name,arguments:args});return reply.structuredContent??JSON.parse(reply.content[0].text);};
   const names=(await sdk.listTools()).tools.map(tool=>tool.name).sort();
@@ -143,18 +143,23 @@ const inspect=fs.lstat;fs.lstat=async(name,...args)=>{if(String(name)===${JSON.s
   const store=await OwnWorkStore.connectFolder(root,'Eget material',made.workspace.ref);
   const saved=await store.create({operationId:randomUUID(),title:'Fabricated preserved text',text:'Fabricated original text.\n'},'learner');assert.equal(saved.state,'confirmed');
   const document=await store.read(saved.target,'learner'),before=await fs.readFile(join(root,'Eget material',saved.name));
-  const requests={sekundanten_start:{},usage_export_sek:{},support_discover:{},support_prepare:{id:discovered.available[0].id,releaseIdentity:discovered.releaseIdentity},method_read_sek:{id:discovered.available[0].id,releaseIdentity:discovered.releaseIdentity},
+  const requests={sekundanten_start:{},usage_export_sek:{},usage_log_status_sek:{},support_discover:{},support_prepare:{id:discovered.available[0].id,releaseIdentity:discovered.releaseIdentity},method_read_sek:{id:discovered.available[0].id,releaseIdentity:discovered.releaseIdentity},
     init_workspace_sek:{location:root},describe_workspace_sek:{},upgrade_workspace_sek:{},init_context_sek:{workspaceRef:made.workspace.ref},init_course:{workspaceRef:made.workspace.ref,operationId:randomUUID(),name:'Fabricated course'},
     course_folder_create:{course:'kurser/Fabricated course',name:'Fabricated folder',operationId:randomUUID()},course_overview:{course:'kurser/Fabricated course'},
     material_add_sek:{under:workspaceReadRef('Osorterat'),operationId:randomUUID(),name:'Fabricated.txt',mediaType:'text/plain',content:Buffer.from('Fabricated bytes.\n').toString('base64')},operation_lookup_sek:{operationId:saved.operationId},workspace_tree_sek:{},file_read_sek:{ref:workspaceReadRef('Fabricated.txt')},workspace_file_sek:{ref:workspaceReadRef('Fabricated.txt')},
     own_work_describe:{},own_work_list:{workspaceId:made.workspace.ref},own_work_read:{target:saved.target},own_work_create:{operationId:randomUUID(),title:'Fabricated refused text',text:'Fabricated retained draft.\n'},own_work_commit:{target:saved.target,operationId:randomUUID(),expectedRevision:document.revision,changes:{blocks:[{id:document.blocks[0].id,text:'Fabricated retained edit.\n'}]}},own_work_operation_read:{target:saved.target,operationId:randomUUID()},own_work_operation_recover:{target:saved.target,operationId:randomUUID()}};
-  const expected=mode==='box'?['describe_workspace_sek','workspace_tree_sek','file_read_sek','workspace_file_sek']:Object.keys(requests).filter(name=>route==='client'?name!=='describe_workspace_sek':!['init_workspace_sek','upgrade_workspace_sek','init_context_sek','init_course','usage_export_sek'].includes(name));
-  assert.deepEqual(names,expected.sort(),'Every offered tool needs a valid fault request');
+  const expected=mode==='box'?['describe_workspace_sek','workspace_tree_sek','file_read_sek','workspace_file_sek']:Object.keys(requests).filter(name=>route==='client'?name!=='describe_workspace_sek':!['init_workspace_sek','upgrade_workspace_sek','init_context_sek','init_course','usage_export_sek','usage_log_status_sek'].includes(name));
+  assert.deepEqual(names,expected.filter(name=>!readOnly||!['own_work_create','course_folder_create','own_work_commit','own_work_operation_recover','material_add_sek'].includes(name)).sort(),'Every offered tool needs a valid fault request');
   await fs.writeFile(trigger,'Fabricated armed fault.\n');
   for(const name of names){
-    const raw=name==='usage_export_sek'?await sdk.callTool({name,arguments:requests[name]}):undefined;
+    const raw=['usage_export_sek','usage_log_status_sek'].includes(name)?await sdk.callTool({name,arguments:requests[name]}):undefined;
     const reply=raw?.structuredContent??await call(name,requests[name]),serialised=JSON.stringify(raw??reply);
-    if(raw){
+    if(name==='usage_log_status_sek'){
+      assert.notEqual(raw.isError,true);
+      assert.deepEqual(reply,{enabled:false,choice:'none',writable:'unknown',oldestDay:null,newestDay:null,rows:0});
+      assert.deepEqual(JSON.parse(raw.content[0].text),reply);
+      assert.equal(typeof raw.content[1].text,'string');
+    }else if(raw){
       assert.equal(raw.isError,true);
       assert.deepEqual(reply,{status:'failed',file:'usage-export.jsonl',entries:0});
       assert.deepEqual(JSON.parse(raw.content[0].text),reply);
@@ -169,6 +174,7 @@ const inspect=fs.lstat;fs.lstat=async(name,...args)=>{if(String(name)===${JSON.s
   assert.ok((await fs.readFile(hits,'utf8')).split('\n').filter(Boolean).length>=names.length);
   await fs.unlink(trigger);assert.equal((await call(mode==='local'&&route==='client'?'sekundanten_start':'describe_workspace_sek')).ok,true);
   if(names.includes('usage_export_sek'))assert.deepEqual(await call('usage_export_sek'),{status:'empty',file:'usage-export.jsonl',entries:0});
+  if(names.includes('usage_log_status_sek'))assert.deepEqual(await call('usage_log_status_sek'),{enabled:false,choice:'none',writable:'unknown',oldestDay:null,newestDay:null,rows:0});
   assert.equal((await call('file_read_sek',{ref:workspaceReadRef('Fabricated.txt')})).content,'Fabricated bytes.\n');
   assert.equal((await store.read(saved.target,'learner')).revision,saved.revision);
   assert.deepEqual(await fs.readFile(join(root,'Eget material',saved.name)),before);

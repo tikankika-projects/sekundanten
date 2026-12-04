@@ -7,10 +7,11 @@ import { creationFlags, directoryFlags, heldPath, openFile, openInHeldDirectory,
 
 export const workspaceLogLimit = 1024 * 1024;
 export const methodTools = ['support_discover', 'support_prepare', 'method_read_sek'] as const;
+// Keep retired usage tools so earlier call-log and usage rows remain readable.
 export const loggedTools = [...methodTools, 'content_read', 'init_workspace_sek',
   'upgrade_workspace_sek', 'init_context_sek', 'init_course', 'sekundanten_start', 'describe_workspace_sek', 'workspace_tree_sek',
   'file_read_sek', 'workspace_file_sek', 'material_add_sek', 'operation_lookup_sek', 'own_work_describe', 'own_work_list', 'course_overview',
-  'own_work_read', 'own_work_result_read', 'own_work_create', 'own_work_commit', 'own_work_operation_read', 'own_work_operation_recover', 'course_folder_create', 'usage_export_sek', 'usage_notice_acknowledge_sek', 'usage_logging_stop_sek', 'unknown_tool'] as const;
+  'own_work_read', 'own_work_result_read', 'own_work_create', 'own_work_commit', 'own_work_operation_read', 'own_work_operation_recover', 'course_folder_create', 'usage_log_choice_sek', 'usage_log_status_sek', 'usage_export_sek', 'usage_notice_acknowledge_sek', 'usage_logging_stop_sek', 'unknown_tool'] as const;
 const uuid = z.string().refine(isUuid);
 // Historical callers retain their original route; new launches use client or shell.
 export const callerSchema = z.strictObject({ route: z.enum(['teacher', 'ai', 'client', 'shell']), client: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/) });

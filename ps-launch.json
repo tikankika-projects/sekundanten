@@ -500,6 +500,70 @@
           }
         }
       }
+    },
+    "local-reader": {
+      "mode": "local",
+      "program": "node",
+      "runtimes": [
+        {
+          "program": "node",
+          "version": "24"
+        },
+        {
+          "program": "python",
+          "version": "3"
+        }
+      ],
+      "routes": {
+        "client": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "client",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "none"
+          }
+        },
+        "shell": {
+          "args": [
+            "sekundanten.mjs",
+            "--mode",
+            "local",
+            "--route",
+            "shell",
+            "--connection-mode",
+            "local-stdio",
+            "--bundle",
+            "method-manifest.json",
+            "--client-label",
+            "{clientLabel}",
+            "--log-dir",
+            "{logDir}",
+            "--read-only",
+            "true",
+            "--developer-mode",
+            "false"
+          ],
+          "credential": {
+            "mode": "file",
+            "env": "SEKUNDANTEN_SHELL_CREDENTIAL_FILE",
+            "minBytes": 32
+          }
+        }
+      }
     }
   }
 }

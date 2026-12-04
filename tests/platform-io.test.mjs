@@ -98,6 +98,239 @@ async function workspace(t) {
   const made = await init.run({ location: root, confirm: asked.confirmation.token });
   assert.equal(made.ok, true); return { root, ref: made.workspace.ref, init };
 }
+async function linkedPublication(path) {
+  const temporary = join(path, '..', `.pending-${randomUUID()}-${Buffer.from(basename(path)).toString('base64url')}`);
+  await fs.link(path, temporary);
+  return temporary;
+}
+async function readerStore(root, ref) {
+  const { OwnWorkStore } = await import('../dist/own-work-store.js');
+  return OwnWorkStore.connectFolder(root, 'Eget material', ref, undefined, undefined, { readOnly: true });
+}
+for (const phase of ['before-read', 'after-read']) test(`Windows Reader record-age inspection withholds a publication pair ${phase}`, async t => {
+  const root = await fixture(t), folder = join(root, '_system/own-work/created');
+  await fs.mkdir(folder, { recursive: true });
+  const path = join(folder, randomUUID() + '.json'), before = Buffer.from('{"format":1}\n');
+  await fs.writeFile(path, before);
+  let temporary = phase === 'before-read' ? await linkedPublication(path) : undefined, reads = 0;
+  const { inspectStudyFolder } = await import('../dist/older-study-folder.js'), opener = fs.open;
+  await patch({ open: async (name, ...args) => {
+    const handle = await opener(name, ...args);
+    if (name === path) {
+      const read = handle.read.bind(handle);
+      handle.read = async (...args) => {
+        reads++;
+        const result = await read(...args);
+        if (!temporary) temporary = await linkedPublication(path);
+        return result;
+      };
+    }
+    return handle;
+  } }, () => onWindows(async () => {
+    assert.equal(await inspectStudyFolder(root, 'reader', { readOnly: true }), 'unknown');
+    if (phase === 'before-read') assert.equal(reads, 0);
+    else assert.ok(reads > 0);
+    assert.deepEqual(await fs.readFile(path), before);
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+  }));
+});
+for (const firstReadOnly of [false, true]) test(`Windows record-age cache separates Reader and writable policy with Reader first ${firstReadOnly}`, async t => {
+  const root = await fixture(t), folder = join(root, '_system/own-work/created');
+  await fs.mkdir(folder, { recursive: true });
+  const path = join(folder, randomUUID() + '.json');
+  await fs.writeFile(path, '{"format":1}\n');
+  const temporary = await linkedPublication(path), { inspectStudyFolder } = await import('../dist/older-study-folder.js');
+  await onWindows(async () => {
+    for (const readOnly of [firstReadOnly, !firstReadOnly, firstReadOnly])
+      assert.equal(await inspectStudyFolder(root, 'shared-binding', { readOnly }), readOnly ? 'unknown' : 'older');
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+  });
+});
+test('Windows Reader workspace binding and recheck withhold linked save records', async t => {
+  const { root, ref, init } = await workspace(t), folder = join(root, '_system/own-work/created');
+  await fs.mkdir(folder, { recursive: true });
+  const path = join(folder, randomUUID() + '.json');
+  await fs.writeFile(path, '{"format":1}\n');
+  const temporary = await linkedPublication(path), { Workspace } = await import('../dist/workspace.js');
+  const check = await Workspace.configure(undefined, init.config.layout, location => init.describe(location), { readOnly: true });
+  await onWindows(async () => {
+    await check.bind(root, ref);
+    assert.equal(check.boundPath, root);
+    assert.ok(check.logDestination(), 'Binding must not inherit an older judgement from a linked record');
+    assert.equal((await check.check()).saveRecords, 'unknown');
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+  });
+});
+test('Windows Reader describe and call logging never read a linked save record', async t => {
+  const { logFixture } = await import('./log-fixture.mjs');
+  const f = await logFixture(t, { readOnly: true, route: 'shell' });
+  const asked = await f.init.run({ location: f.root });
+  const made = await f.init.run({ location: f.root, confirm: asked.confirmation.token });
+  assert.equal(made.ok, true);
+  const folder = join(f.root, '_system/own-work/created');
+  await fs.mkdir(folder, { recursive: true });
+  const path = join(folder, randomUUID() + '.json'), before = Buffer.from('{"format":1}\n');
+  await fs.writeFile(path, before);
+  const temporary = await linkedPublication(path), opener = fs.open;
+  let reads = 0;
+  await patch({ open: async (name, ...args) => {
+    const handle = await opener(name, ...args);
+    if (name === path) {
+      const read = handle.read.bind(handle);
+      handle.read = async (...args) => { reads++; return read(...args); };
+    }
+    return handle;
+  } }, () => onWindows(async () => {
+    await f.check.bind(f.root, made.workspace.ref);
+    const reader = await readerStore(f.root, made.workspace.ref);
+    assert.equal((await reader.describe('learner')).personTexts, undefined);
+    await f.call('describe_workspace_sek');
+    await f.server.close(); // Drain the queued call log before restoring the Windows seam.
+    assert.equal(reads, 0);
+  }));
+  assert.deepEqual(await fs.readFile(path), before);
+  assert.equal((await fs.lstat(temporary)).nlink, 2);
+});
+for (const operation of ['inspect', 'creation-lookup', 'edit-lookup']) test(`Windows Reader ${operation} withholds a publication pair without changing history`, async t => {
+  const { root, ref } = await workspace(t), { OwnWorkStore } = await import('../dist/own-work-store.js');
+  const store = await OwnWorkStore.connectFolder(root, 'Eget material', ref), creationId = randomUUID(), editId = randomUUID();
+  const saved = await store.create({ operationId: creationId, title: 'Fabricated history', text: 'Fabricated bytes\n' }, 'learner');
+  await store.commit({ target: saved.target, operationId: editId, expectedRevision: saved.revision,
+    changes: { properties: { set: { title: 'Fabricated changed title' } } } }, 'learner');
+  const reader = await readerStore(root, ref), path = join(root, 'Eget material', saved.name);
+  const temporary = await linkedPublication(path), before = await fs.readFile(path);
+  const history = join(root, '_system/own-work', operation === 'creation-lookup' ? 'created' : 'journal', (operation === 'creation-lookup' ? creationId : editId) + '.json');
+  const recorded = await fs.readFile(history);
+  const read = () => operation === 'inspect' ? reader.inspect(saved.target, editId, 'learner')
+    : reader.inspectSavedOperation(operation === 'creation-lookup' ? creationId : editId, 'learner');
+  await onWindows(async () => {
+    await assert.rejects(read(), { code: 'NOT_FOUND', effect: 'none' });
+    assert.deepEqual(await fs.readFile(history), recorded);
+    assert.deepEqual(await fs.readFile(path), before);
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+    await fs.unlink(temporary);
+    assert.equal((await read()).state, 'confirmed');
+  });
+});
+for (const phase of ['connect', 'verify']) test(`Windows Reader ${phase} refuses a linked workspace marker`, async t => {
+  const { root, ref } = await workspace(t), reader = phase === 'verify' ? await readerStore(root, ref) : undefined;
+  const path = join(root, '.sekundanten.json'), before = await fs.readFile(path), temporary = await linkedPublication(path);
+  await onWindows(async () => {
+    await assert.rejects(phase === 'connect' ? readerStore(root, ref) : reader.verify(), { code: 'NOT_FOUND', effect: 'none' });
+    assert.deepEqual(await fs.readFile(path), before);
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+    await fs.unlink(temporary);
+    await (phase === 'connect' ? readerStore(root, ref) : reader.verify());
+  });
+});
+async function course(t) {
+  const fixture = await workspace(t), { CourseInit } = await import('../dist/init-course.js');
+  const courses = await CourseInit.configure(process.cwd(), fixture.init.config);
+  const made = await courses.run(fixture.root, { workspaceRef: fixture.ref, operationId: randomUUID(), name: 'Fabricated' }, async () => 'accept');
+  assert.equal(made.ok, true);
+  return { ...fixture, course: made.course.folder };
+}
+for (const phase of ['select', 'verify']) test(`Windows Reader ${phase} refuses a linked course record`, async t => {
+  const { root, ref, course: folder } = await course(t), reader = await readerStore(root, ref);
+  const selected = phase === 'verify' ? await reader.atLocation({ course: folder, folder: 'notes' }) : undefined;
+  const path = join(root, folder, '_system/kurs.json'), before = await fs.readFile(path), temporary = await linkedPublication(path);
+  await onWindows(async () => {
+    await assert.rejects(phase === 'select' ? reader.atLocation({ course: folder, folder: 'notes' }) : selected.verify(),
+      { code: phase === 'select' ? 'COURSE_DESTINATION_REFUSED' : 'NOT_FOUND', effect: 'none' });
+    assert.deepEqual(await fs.readFile(path), before);
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+    await fs.unlink(temporary);
+    await (phase === 'select' ? reader.atLocation({ course: folder, folder: 'notes' }) : selected.verify());
+  });
+});
+test('Windows Reader course overview withholds linked folder kinds', async t => {
+  const { root, ref, course: folder } = await course(t), reader = await readerStore(root, ref);
+  const { loadCourseKinds } = await import('../dist/course-kinds.js'), { kinds } = await loadCourseKinds(process.cwd());
+  const path = join(root, folder, '_system/folder-kinds.json'), name = 'Fabricated own folder', kind = kinds[0].id;
+  await fs.mkdir(join(root, folder, name));
+  const before = Buffer.from(JSON.stringify({ format: 'sek-folder-kinds-1', folders: { [name]: kind } }) + '\n');
+  await fs.writeFile(path, before);
+  const temporary = await linkedPublication(path);
+  await onWindows(async () => {
+    const reply = await reader.courseOverview(folder);
+    assert.equal(reply.folderKindsReadable, false);
+    assert.equal(reply.ownFolders.find(entry => entry.folder === name).kind, null);
+    assert.deepEqual(await fs.readFile(path), before);
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+    await fs.unlink(temporary);
+    const settled = await reader.courseOverview(folder);
+    assert.equal(settled.folderKindsReadable, true);
+    assert.equal(settled.ownFolders.find(entry => entry.folder === name).kind, kind);
+  });
+});
+test('Reader strict fallback skips a multi-link candidate beside a damaged entry', async t => {
+  const { root, ref } = await workspace(t), { OwnWorkStore } = await import('../dist/own-work-store.js');
+  const store = await OwnWorkStore.connectFolder(root, 'Eget material', ref);
+  const saved = await store.create({ operationId: randomUUID(), title: 'Fabricated linked candidate', text: 'Fabricated bytes\n' }, 'learner');
+  const path = join(root, 'Eget material', saved.name), temporary = await linkedPublication(path);
+  await fs.writeFile(join(root, 'Eget material/Damaged.md'), '---\nsek: [\n---\nFabricated damaged entry\n');
+  const reader = await readerStore(root, ref), strict = reader.strictCatalogue.bind(reader), opener = fs.open;
+  let scanning = false, scans = 0, linkedOpens = 0;
+  reader.strictCatalogue = async (...args) => { scans++; scanning = true; try { return await strict(...args); } finally { scanning = false; } };
+  await patch({ open: async (name, ...args) => { if (scanning && name === path) linkedOpens++; return opener(name, ...args); } }, async () => {
+    await assert.rejects(reader.read(reader.ref(randomUUID()), 'learner'), { code: 'UNREADABLE_DOCUMENT', effect: 'none' });
+  });
+  assert.equal(scans, 1, 'The damaged entry must reach the strict fallback');
+  assert.equal(linkedOpens, 0, 'The strict fallback must skip the multi-link candidate before opening it');
+  assert.equal((await fs.lstat(temporary)).nlink, 2);
+});
+for (const linked of ['document', 'record']) test(`Windows Reader import lookup withholds a linked ${linked}`, async t => {
+  const { root, ref } = await workspace(t), { OwnWorkStore } = await import('../dist/own-work-store.js');
+  const { MaterialAdd } = await import('../dist/material-add.js');
+  const store = await OwnWorkStore.connectFolder(root, 'Eget material', ref);
+  const operationId = randomUUID(), under = workspaceReadRef('Eget material');
+  const options = { instance: randomUUID(), workspace: ref, under, store: async () => store,
+    reads: new WorkspaceRead('fabricated', async () => ({ path: root, ref })) };
+  const added = await new MaterialAdd(options).add({ operationId, under, name: 'Fabricated import.txt', mediaType: 'text/plain', content: Buffer.from('Fabricated imported bytes\n').toString('base64') });
+  assert.equal(added.receipt?.outcome, 'confirmed', JSON.stringify(added));
+  const reader = await readerStore(root, ref), lookup = new MaterialAdd({ ...options, store: async () => reader, readOnly: true });
+  const path = linked === 'document' ? join(root, 'Eget material', added.receipt.name) : join(root, '_system/own-work/material', operationId + '.json');
+  const before = await fs.readFile(path), temporary = await linkedPublication(path);
+  await onWindows(async () => {
+    const reply = await lookup.lookup({ operationId });
+    assert.equal(reply.code, linked === 'document' ? 'NOT_FOUND' : 'UNREADABLE_OPERATION', JSON.stringify(reply));
+    assert.deepEqual(await fs.readFile(path), before);
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+    await fs.unlink(temporary);
+    assert.equal((await lookup.lookup({ operationId })).receipt?.outcome, 'confirmed');
+  });
+});
+for (const operation of ['tree', 'read', 'list', 'saved-read']) test(`Windows Reader ${operation} withholds a publication pair without changing it`, async t => {
+  const { root, ref } = await workspace(t), { OwnWorkStore } = await import('../dist/own-work-store.js');
+  const store = await OwnWorkStore.connectFolder(root, 'Eget material', ref);
+  const saved = await store.create({ operationId: randomUUID(), title: 'Fabricated pair', text: 'Fabricated bytes\n' }, 'learner');
+  const folder = join(root, 'Eget material'), name = (await fs.readdir(folder)).find(name => name.endsWith('.md'));
+  const path = join(folder, name), temporary = join(folder, `.pending-${randomUUID()}-${Buffer.from(name).toString('base64url')}`);
+  const before = await fs.readFile(path), readerStoreForPair = await readerStore(root, ref);
+  await fs.link(path, temporary);
+  await onWindows(async () => {
+    assert.equal(await independentFile(path, await fs.lstat(path, { bigint: true })), true, 'Writable Windows admission stays available');
+    const reader = new WorkspaceRead('fabricated', async () => ({ path: root, ref }), { readOnly: true });
+    const read = () => operation === 'tree' ? reader.tree({ under: workspaceReadRef('Eget material') })
+      : operation === 'read' ? reader.read({ ref: workspaceReadRef('Eget material/' + name) })
+      : operation === 'list' ? readerStoreForPair.list(saved.target.workspaceId, 'learner')
+      : readerStoreForPair.read(saved.target, 'learner', { includeContent: true });
+    if (operation === 'saved-read') await assert.rejects(read(), { code: 'NOT_FOUND', effect: 'none' });
+    else {
+      const reply = await read();
+      if (operation === 'read') { assert.equal(reply.code, 'NOT_FOUND'); assert.equal(reply.effect, 'none'); }
+      else assert.equal((reply.entries ?? reply.documents).some(entry => entry.name === name), false);
+    }
+    assert.equal((await fs.lstat(path)).nlink, 2);
+    assert.equal((await fs.lstat(temporary)).nlink, 2);
+    assert.deepEqual(await fs.readFile(path), before);
+    await fs.unlink(temporary);
+    const reply = await read();
+    if (operation === 'tree' || operation === 'list') assert.ok((reply.entries ?? reply.documents).some(entry => entry.name === name));
+    else if (operation === 'read') assert.equal(reply.ok, true);
+    else assert.equal(reply.content, before.toString('utf8'));
+  });
+});
 test('POSIX O_EXCL creation publishes complete bytes by an exclusive link and refuses unavailable links', { skip: process.platform === 'win32' }, async t => {
   const root = await fixture(t), path = join(root, 'Fabricated.txt');
   const { exclusiveFile } = await import('../dist/own-work-store.js');

@@ -9,7 +9,7 @@ import { temporaryDirectory, cleanupAfterTest } from './helpers.mjs';
 import { testTime } from './time.mjs';
 import { linuxLockOptions } from './usage-lock-fixture.mjs';
 
-for (const platform of [undefined, 'linux']) test(`the ${platform ?? 'native'} usage backend uses only Node with Python poisoned and other child commands refused`,
+for (const platform of [undefined, 'linux']) test(`the ${platform ?? 'native'} legacy lock and clean-up use only Node with Python poisoned and other child commands refused`,
   { skip: platform === 'linux' && process.platform === 'win32' }, async t => {
   const parent = await temporaryDirectory(t, 'sek-usage-node-only-');
   const source = `
@@ -24,24 +24,18 @@ for (const platform of [undefined, 'linux']) test(`the ${platform ?? 'native'} u
     for (const method of ['spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync'])
       childProcess[method] = () => { refused++; throw Error('A non-Node child was requested'); };
     syncBuiltinESMExports();
-    const { UsageStore, UsageSession } = await import(${JSON.stringify(new URL('../dist/usage-log.js', import.meta.url).href)});
+    const { UsageStore } = await import(${JSON.stringify(new URL('../dist/usage-log.js', import.meta.url).href)});
     const { acquireUsageLock } = await import(${JSON.stringify(new URL('../dist/usage-lock.js', import.meta.url).href)});
     const { linuxLockOptions } = await import(${JSON.stringify(new URL('./usage-lock-fixture.mjs', import.meta.url).href)});
     const platform = ${JSON.stringify(platform) ?? 'undefined'};
-    let now = Date.now();
-    const store = new UsageStore(process.argv[1], process.argv[1], async () => true, undefined, () => now, undefined,
-      (path, options) => acquireUsageLock(path, { ...options, ...(platform ? linuxLockOptions : {}) }));
-    const session = new UsageSession(store, 'client', 'NOVA', '0.0.0');
-    assert.equal(await session.open(), 'recorded');
-    let reminders = 0;
-    for (let attempt = 0; attempt < 20 && !reminders; attempt++) {
-      await store.reminderControl(async () => { assert.equal(await store.markReminder(), true); reminders++; });
-      now += 61000;
-      if (!reminders) await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    assert.equal(reminders, 1, 'the real lock must run the reminder callback');
-    assert.equal((await store.export()).status, 'exported');
-    await store.maintain(); await store.remove();
+    const parent = process.argv[1];
+    const lock = (path, options) => acquireUsageLock(path, { ...options, ...(platform ? linuxLockOptions : {}) });
+    const held = await lock(parent + '/.usage.lock');
+    await held.verify();
+    await assert.rejects(lock(parent + '/.usage.lock', { budgetMs: 80 }), { code: 'WRITER_BUSY' });
+    await held();
+    const store = new UsageStore(parent, parent, undefined, Date.now, lock);
+    await store.maintain(); await store.remove(); await store.retire();
     assert.equal(refused, 0);
   `;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', source, parent], {
@@ -143,20 +137,21 @@ test('Windows usage accepts a local Node result without invoking an external dri
   await validateUsageLocation('C:\\Local\\logs', 'win32', async path => path);
 });
 
-test('the usage store refuses a Node-reported remote fallback before creating files', async t => {
+test('the legacy clean-up refuses a Node-reported remote fallback before creating files', async t => {
   const parent = await temporaryDirectory(t, 'sek-usage-remote-store-');
   const source = `
     import assert from 'node:assert/strict';
     import fs from 'node:fs/promises';
     import { syncBuiltinESMExports } from 'node:module';
-    const { UsageStore, UsageSession } = await import(${JSON.stringify(new URL('../dist/usage-log.js', import.meta.url).href)});
+    const { UsageStore } = await import(${JSON.stringify(new URL('../dist/usage-log.js', import.meta.url).href)});
     const original = fs.realpath;
     fs.realpath = async path => path === process.argv[1] ? ${JSON.stringify('\\\\server\\share\\logs')} : original(path);
     syncBuiltinESMExports();
     Object.defineProperty(process, 'platform', { value: 'win32' });
-    const store = new UsageStore(process.argv[1], process.argv[1], async () => true);
-    assert.equal(await new UsageSession(store, 'client', 'NOVA', '0.0.0').open(), 'unavailable');
-    assert.equal((await store.export()).status, 'failed');
+    const store = new UsageStore(process.argv[1], process.argv[1]);
+    await assert.rejects(store.maintain());
+    await assert.rejects(store.remove());
+    await assert.rejects(store.retire());
     assert.deepEqual(await fs.readdir(process.argv[1]), []);
   `;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', source, parent], { encoding: 'utf8', timeout: 10000 });

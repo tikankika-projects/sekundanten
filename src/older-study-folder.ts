@@ -10,14 +10,14 @@ export type SaveRecordAge = 'current' | 'older' | 'unknown';
 const judgements = new Map<string, { checkedAt: number; result?: SaveRecordAge; pending: Promise<SaveRecordAge> }>();
 
 /** A bounded read-only hint, never a migration or proof that saving will succeed. */
-export async function inspectStudyFolder(root: string, binding = ''): Promise<SaveRecordAge> {
+export async function inspectStudyFolder(root: string, binding = '', { readOnly = false }: { readOnly?: boolean } = {}): Promise<SaveRecordAge> {
   try {
     const identity = await verifyComponent(root);
-    const key = JSON.stringify([root, binding, String(identity.dev), String(identity.ino)]), now = Date.now();
+    const key = JSON.stringify([root, binding, String(identity.dev), String(identity.ino), readOnly]), now = Date.now();
     const previous = judgements.get(key);
     if (previous && (previous.result === undefined || previous.result === 'older' || now - previous.checkedAt < 60_000)) return previous.pending;
     const entry: { checkedAt: number; result?: SaveRecordAge; pending: Promise<SaveRecordAge> } = {
-      checkedAt: now, pending: inspectRecords(root, identity),
+      checkedAt: now, pending: inspectRecords(root, identity, readOnly),
     };
     judgements.set(key, entry);
     entry.pending = entry.pending.then(result => { entry.result = result; return result; });
@@ -25,7 +25,7 @@ export async function inspectStudyFolder(root: string, binding = ''): Promise<Sa
   } catch { return 'unknown'; }
 }
 
-async function inspectRecords(root: string, identity: Identity): Promise<SaveRecordAge> {
+async function inspectRecords(root: string, identity: Identity, readOnly: boolean): Promise<SaveRecordAge> {
   let read = 0, visited = 0, unknown = false;
   try {
     for (const part of ['_system', '_system/own-work']) {
@@ -46,7 +46,8 @@ async function inspectRecords(root: string, identity: Identity): Promise<SaveRec
             const pathname = join(path, entry.name), file = await openRegular(pathname, false, true);
             let record: unknown;
             try {
-              if ((await file.stat()).size > studyFolderRecordBytes) { unknown = true; continue; }
+              const stat = await file.stat();
+              if (readOnly && stat.nlink !== 1 || stat.size > studyFolderRecordBytes) { unknown = true; continue; }
               const bytes = Buffer.alloc(studyFolderRecordBytes + 1);
               let used = 0;
               while (used < bytes.length) {
@@ -55,7 +56,8 @@ async function inspectRecords(root: string, identity: Identity): Promise<SaveRec
                 used += next.bytesRead;
               }
               if (used > studyFolderRecordBytes) { unknown = true; continue; }
-              await verifyRegular(pathname, file);
+              const after = await verifyRegular(pathname, file);
+              if (readOnly && after.nlink !== 1n) { unknown = true; continue; }
               record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, used)));
             } finally { await file.close(); }
             if (!sameIdentity(identity, await verifyComponent(root))) return 'unknown';

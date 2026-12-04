@@ -2,6 +2,28 @@
 
 All notable changes to Sekundanten are recorded here. “Box” names the read-only connection to your local folder.
 
+## [0.0.35] - 2026-12-03
+
+Includes all changes prepared for 0.0.34, which was not released separately:
+
+- Replaces the old usage log with the shared family usage log. Developer mode logs only on the direct AI-client connection. If the log becomes unusable, later work stops until you choose to continue without it; you can turn logging on again, stop it or ask for its status. Box mode has no usage log.
+- Exports contain only the new log; nothing is sent by itself. Earlier entries are retired at start-up as they reach 30 days. On Windows, copy any old usage-log files you want to keep before updating: the first start may remove them without copying.
+- NOVA’s Reader offers course texts and method support, including Teori. It changes no study content; saving happens in the AI client. It still records calls and method deliveries. On Windows, it reads only files with one link, leaving texts from interrupted saves unavailable until a writing connection tidies them.
+- Selected tests of 0.0.34 passed on Windows 11 Home on 2026-12-03 after corrections; the final code has had no complete Windows rerun or standard-account run. These changes first reach users in 0.0.35.
+- Adds two ChatGPT plugin files to the release: an ordinary file without a usage log and a developer file that keeps a usage log on this computer. The two files have not yet been tried in ChatGPT on macOS or Windows. Nothing is sent by itself.
+- Adds a guide for the ChatGPT desktop app: it starts with downloading, checking and installing a plugin file, and keeps the manual connection as a second route.
+- On Windows, NOVA’s Reader no longer reads a record left behind by an interrupted save when it checks a study folder’s save format.
+
+## [0.0.34] - 2026-12-02 (not released separately; included in 0.0.35)
+
+- Adds a guide for connecting Sekundanten to the ChatGPT desktop app, with installation help clearly marked as not yet tried.
+- NOVA’s Reader has a separate connection for reading course texts and method support, including Teori. Saving happens in the AI client. The Reader changes no study content; it still records tool calls and method deliveries.
+- On Windows, NOVA’s Reader no longer shows or reads a text left behind by an interrupted save until a writing connection has tidied it.
+- Developer mode keeps a usage log only when you use Sekundanten directly in the AI client. You can continue without an unusable log, turn it on again or stop logging, and ask for its status.
+- Exports contain only the new usage log. Earlier entries are not exported and are removed at start-up as they reach 30 days. Nothing is sent by itself.
+- Box mode has no usage log for now.
+- The 0.0.33 Windows test file was installed and used in Claude Desktop on a Windows 11 work computer on 2026-12-02. Selected tests of 0.0.34, including the corrected usage-log tests, passed on Windows 11 Home on 2026-12-03; the final code has had no complete Windows rerun or standard-account run.
+
 ## [0.0.33] - 2026-12-01
 
 - The runtime dependency `cross-spawn` is updated to 7.1 to close a security advisory. Only the MCP SDK's client part uses it, and Sekundanten does not load that part; the program's behaviour is unchanged.
@@ -180,7 +202,7 @@ All notable changes to Sekundanten are recorded here. “Box” names the read-o
 - A scanner or reader can briefly make saving busy. Several saves, imports or course folder creations sent at once through one connection now wait their turn. Cloud folders and network drives remain unsupported.
 - Windows saving has so far been seen working only on GitHub's Windows Server runners, not on Windows 11, and no run has yet passed the whole test suite in one go.
 
-## [0.0.11] - 2026-11-04
+## [0.0.11] - 2026-11-04 (not released separately)
 
 - On a local connection, choose or connect your study folder on your explicit yes before using method support. Min riktning is offered next and may be declined. The read-only box uses the administrator’s prepared folder. Save and edit texts in a chosen course and folder, or use Eget material without a course selection. Create a course folder on your decision; missing parents are not created and existing folders are never replaced.
 - All 36 explicitly declared texts are delivered with their authored status intact. Reading one text returns only that text and names related texts for separate reads; preparing a complete method bundle remains available.

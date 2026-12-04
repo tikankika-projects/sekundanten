@@ -8,6 +8,7 @@
 *.yaml text eol=lf
 *.yml text eol=lf
 *.md text eol=lf
+*.sha256 text eol=lf
 # Hashed payloads use -text so Git preserves their committed bytes without conversion.
 methodology/** -text
 method-manifest.json -text

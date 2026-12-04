@@ -1,10 +1,59 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
-import { matchesGlob } from 'node:path';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join, matchesGlob } from 'node:path';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
 import { test } from 'node:test';
+import { temporaryDirectory } from './helpers.mjs';
 
 const json = async name => JSON.parse(await readFile(new URL(`../${name}`, import.meta.url), 'utf8'));
 const declaration = await json('release-build.json');
+
+test('build identity covers nested compiled files with portable paths and code-unit ordering', async t => {
+  const root = await temporaryDirectory(t, 'sek-build-identity-');
+  const inputs = [
+    'package.json', 'sekundanten.mjs', 'ps-launch.json', 'package-lock.json',
+    'method-manifest.json', 'experiment-manifest.json', 'reviewing-text-experiment-manifest.json',
+    'workspace-init-experiment-manifest.json', 'workspace-layout.json', 'context-declaration.json',
+    'course-layout.json', 'course-kinds.json', 'templates/kontext.md', 'templates/manifest.md',
+    'vendor/init-basis/basis.mjs', 'vendor/init-basis/context.mjs', 'vendor/init-basis/examples/markers.json',
+    'vendor/ps-metadata-001/metadata.mjs', 'method-library-inventory.json', 'tools/verify-method-library.mjs',
+    'methodology/components/reviewing-and-reworking-text.md', 'tools/build-id.mjs',
+  ];
+  for (const name of inputs) {
+    await mkdir(dirname(join(root, name)), { recursive: true });
+    await copyFile(new URL(`../${name}`, import.meta.url), join(root, name));
+  }
+  await mkdir(join(root, 'src'));
+  await writeFile(join(root, 'src/own-work-lock.py'), '# Fabricated lock helper\n');
+  // Upper-case and lower-case names distinguish code-unit sorting from locale sorting.
+  const compiled = ['Z.js', 'a.js', 'vendor/nested/Z.py', 'vendor/nested/a.js', 'vendor/folder.js/inside.js',
+    'vendor/tests/fabricated.js', 'vendor/ci/fabricated.py', 'own-work-lock.py'].sort();
+  for (const name of compiled.filter(name => name !== 'own-work-lock.py')) {
+    await mkdir(dirname(join(root, 'dist', name)), { recursive: true });
+    await writeFile(join(root, 'dist', name), `// Fabricated ${name}\n`);
+  }
+  const run = promisify(execFile);
+  async function identity() {
+    await run(process.execPath, ['tools/build-id.mjs'], { cwd: root });
+    return JSON.parse(await readFile(join(root, 'dist/build.json'), 'utf8')).build;
+  }
+  const before = await identity();
+  for (const name of ['vendor/nested/a.js', 'vendor/nested/Z.py', 'vendor/tests/fabricated.js', 'vendor/ci/fabricated.py']) {
+    const path = join(root, 'dist', name), original = await readFile(path);
+    await writeFile(path, 'Fabricated changed compiled bytes\n');
+    assert.notEqual(await identity(), before, name);
+    await writeFile(path, original);
+    assert.equal(await identity(), before);
+  }
+  await writeFile(join(root, 'dist/vendor/nested/ignored.json'), '{}\n');
+  assert.equal(await identity(), before, 'Non-code outputs do not change the digest');
+  const expected = createHash('sha256');
+  for (const name of [...inputs, ...compiled.map(name => `dist/${name}`)])
+    expected.update(name + '\0').update(await readFile(join(root, name))).update('\0');
+  assert.equal(before, expected.digest('hex'));
+});
 
 test('the release build declaration follows the asset contract', () => {
   assert.deepEqual(Object.keys(declaration), ['build']);
@@ -19,15 +68,14 @@ test('the release build declaration follows the asset contract', () => {
     for (const arg of step) assert.equal(typeof arg, 'string');
   }
   assert.deepEqual(build.steps[0], ['npm', 'ci', '--ignore-scripts']);
-  assert.deepEqual(build.steps[1], ['npm', 'run', 'package', '--', '--output-dir', '{OUT}']);
+  assert.deepEqual(build.steps[1], ['npm', 'run', 'package', '--', '--chatgpt', '--output-dir', '{OUT}']);
   assert.equal(build.steps.length, 3);
   assert.deepEqual(build.steps[2], ['npm', 'run', 'package', '--', '--output-dir', '{OUT}', '--platform', 'win32']);
   assert.ok(Array.isArray(build.outputs) && build.outputs.length > 0);
   for (const pattern of build.outputs) assert.match(pattern, /^[A-Za-z0-9._*\-]+$/);
-  assert.deepEqual(build.outputs, ['sekundanten-*.mcpb']);
+  assert.deepEqual(build.outputs, ['sekundanten-*.mcpb', 'sekundanten-*-chatgpt-test.zip', 'sekundanten-*-chatgpt-developer-test.zip']);
   assert.ok(Number.isInteger(build.expect_count) && build.expect_count >= 1 && build.expect_count <= 16);
-  assert.equal(build.expect_count, 2);
-  assert.equal(build.expect_count, build.steps.length - 1);
+  assert.equal(build.expect_count, 4);
   assert.ok(Array.isArray(build.platforms) && build.platforms.includes('darwin'));
   for (const platform of build.platforms) assert.ok(['darwin', 'linux', 'win32'].includes(platform));
 });
@@ -47,6 +95,7 @@ test('the release allow list keeps the declaration and its source inputs', async
   const manifest = await json('method-manifest.json'), layout = await json('workspace-layout.json');
   const inputs = new Set([
     'release-build.json', 'tests/release-build.test.mjs', 'tests/package.test.mjs', 'scripts/package.mjs', 'scripts/npm-cli.mjs',
+    'scripts/chatgpt-plugin.mjs', 'tools/check-chatgpt.mjs', 'tests/chatgpt-plugin.test.mjs',
     'package.json', 'package-lock.json', 'tsconfig.json', 'sekundanten.mjs', 'ps-launch.json', 'LICENSE', 'README.md',
     'method-manifest.json', 'experiment-manifest.json', 'reviewing-text-experiment-manifest.json',
     'workspace-init-experiment-manifest.json', 'workspace-layout.json', 'context-declaration.json',

@@ -13,7 +13,7 @@ export async function setupStdio(t) {
   async function connect(language='sv',extra={}) {
     const client=new Client({name:'fabricated-setup-reader',version:'1'},{capabilities:{experimental:{'nova-ps-extension':{personLanguage:language}}}});
     const transport=new StdioClientTransport({command:process.execPath,cwd:process.cwd(),stderr:'pipe',
-      args:[...(extra.import?['--import',pathToFileURL(extra.import).href]:[]),resolve('dist/index.js'),'--route',extra.route??'client','--bundle',f.path,'--workspace-parent',extra.workspaceParent??parent,'--client-label','fixture-setup','--log-dir',await checkoutDiagnostics(t,'setup-stdio')],
+      args:[...(extra.import?['--import',pathToFileURL(extra.import).href]:[]),resolve('dist/index.js'),'--route',extra.route??'client',...(extra.readOnly ? ['--read-only','true'] : []),'--bundle',f.path,'--workspace-parent',extra.workspaceParent??parent,'--client-label','fixture-setup','--log-dir',await checkoutDiagnostics(t,'setup-stdio')],
       env:{...process.env,SEKUNDANTEN_STATE_DIR:state,...extra.env}});
     const stderr=drainStdioStderr(transport);
     cleanupAfterTest(t,async()=>{

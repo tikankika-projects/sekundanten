@@ -8,14 +8,14 @@ import { personViewEvidence } from './contract-processes/amendment019.mjs';
 import { serviceEnvironment, checkoutDiagnostics, credentialEnvironment } from './helpers.mjs';
 import { stateFolderNotice } from '../dist/person-texts.js';
 
-for (const mode of ['local', 'box']) for (const personLanguage of [null, 'en', 'EN', 'sv-SE', 'x-private', 'i-klingon', 'en-GB-oed']) {
+for (const mode of ['local', 'box', 'reader']) for (const personLanguage of [null, 'en', 'EN', 'sv-SE', 'x-private', 'i-klingon', 'en-GB-oed']) {
   test(`shell declarations in ${mode} echo explicit language ${personLanguage} with amendment 0.0.19`, async t => {
     const client = new Client({ name: 'fabricated-declaration-proof', version: '1' }, {
       capabilities: { experimental: { 'nova-ps-extension': { personLanguage } } },
     });
     cleanupAfterTest(t, () => client.close(), 'close');
     await client.connect(new StdioClientTransport({ command: process.execPath,
-      args: [resolve('dist/index.js'), '--route', 'shell', '--mode', mode, '--client-label', 'fixture-declarations', '--bundle', resolve('method-manifest.json'),
+      args: [resolve('dist/index.js'), '--route', 'shell', '--mode', mode === 'reader' ? 'local' : mode, ...(mode === 'reader' ? ['--read-only', 'true'] : []), '--client-label', 'fixture-declarations', '--bundle', resolve('method-manifest.json'),
         '--log-dir', await checkoutDiagnostics(t, 'declarations')], env: { ...await serviceEnvironment(t), ...await credentialEnvironment(t) }, stderr: 'pipe' }));
     const reply = (await client.callTool({ name: 'describe_workspace_sek', arguments: {} })).structuredContent;
     assert.equal(reply.personLanguage, personLanguage);
@@ -24,7 +24,7 @@ for (const mode of ['local', 'box']) for (const personLanguage of [null, 'en', '
     const selectedLanguage = personLanguage?.toLowerCase() === 'en' ? 'en' : 'sv';
     assert.equal(reply.language, selectedLanguage);
     assert.match(reply.notice, selectedLanguage === 'en' ? /This is a test version/ : /Det här är en testversion/);
-    if (mode === 'local') {
+    if (mode !== 'box') {
     const start = (await client.callTool({ name: 'sekundanten_start', arguments: {} })).structuredContent;
     assert.equal(start.notice, reply.notice);
     assert.equal(start.say[0], reply.notice);
@@ -61,7 +61,12 @@ for (const mode of ['local', 'box']) for (const personLanguage of [null, 'en', '
       for (const key of Object.keys(action.inputSchema.properties)) assert.ok(Object.hasOwn(tool.inputSchema.properties, key));
     }
     assert.ok(reply.actions.some(action => action.tool === 'workspace_tree_sek'));
-    assert.equal(reply.actions.some(action => action.tool === 'method_read_sek'), mode === 'local');
+    assert.equal(reply.actions.some(action => action.tool === 'method_read_sek'), mode !== 'box');
+    if (mode === 'reader') {
+      assert.equal(reply.readOnly, true);
+      assert.match(reply.description.en, /saving happens in the AI client/i);
+      assert.match(reply.dataLocationText.en, /call log.*method-delivery log/);
+    }
     const workspace = reply.scopes.find(scope => scope.ref === 'scope:workspace');
     assert.equal(typeof workspace.listing.order.sv, 'string');
     for (const component of reply.components.filter(component => component.folder)) {

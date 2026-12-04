@@ -98,12 +98,12 @@ export class Workspace {
   private driveUnavailable = false;
   private saveRecords: SaveRecordAge = 'unknown';
   private constructor(readonly permitted: DirectoryIdentity | undefined, private readonly declared: DeclaredLayout,
-    private readonly describe: Describe) {}
+    private readonly describe: Describe, private readonly readOptions: { readOnly?: boolean }) {}
 
-  static async configure(root: string | undefined, declared: DeclaredLayout, describe: Describe) {
+  static async configure(root: string | undefined, declared: DeclaredLayout, describe: Describe, readOptions: { readOnly?: boolean } = {}) {
     if (root !== undefined && (!isAbsolute(root) || resolve(root) !== root))
       fail("WORKSPACE_INVALID", "The operator must select an absolute canonical existing workspace root.");
-    return new Workspace(root === undefined ? undefined : await directory(root), declared, describe);
+    return new Workspace(root === undefined ? undefined : await directory(root), declared, describe, readOptions);
   }
 
   /**
@@ -138,7 +138,7 @@ export class Workspace {
       const record = recordSchema.parse(JSON.parse(bytes.toString("utf8")));
       if (record.workspace !== ref) return;
       if (generation !== this.bindingGeneration) return;
-      const saveRecords = await inspectStudyFolder(root.path, ref);
+      const saveRecords = await inspectStudyFolder(root.path, ref, this.readOptions);
       if (generation !== this.bindingGeneration) return;
       this.bound = { ...root, ref, markerSha256: sha256(bytes), markerBytes: bytes, layout: record.layout };
       this.saveRecords = saveRecords;
@@ -272,7 +272,7 @@ export class Workspace {
       result.completion.status === "complete";
     result.binding = intact ? "bound" : "bound-degraded";
     if (intact) {
-      result.saveRecords = await inspectStudyFolder(bound.path, bound.ref);
+      result.saveRecords = await inspectStudyFolder(bound.path, bound.ref, this.readOptions);
       if (this.bound === bound) this.saveRecords = result.saveRecords;
     }
     result.message = intact

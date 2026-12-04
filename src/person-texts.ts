@@ -369,10 +369,10 @@ const differentOperation: PersonTexts = { sv: "Det här id:t har redan använts 
 const oversizedDocument: PersonTexts = { sv: "Texten är större än gränsen på 256 KiB för ett eget dokument. Inget har sparats. Dela upp texten i mindre dokument och spara dem var för sig.", en: "The text exceeds the 256 KiB limit for a document of your own. Nothing has been saved. Split the text into smaller documents and save them separately." };
 const oversizedRequest: PersonTexts = { sv: "Begäran är för stor för att sparas i ett steg. Inget har skrivits av den här begäran. Spara mindre delar var för sig.", en: "The request is too large to save in one step. This request has written nothing. Save smaller parts separately." };
 
-export const usageLoggingStopIncomplete = { sv: 'Användningsloggningen har stoppats för dig. Sekundanten kunde inte bekräfta att alla tidigare rader tagits bort. Tidigare rader tas bort vid nästa tillfälle. Be administratören om hjälp vid behov.', en: 'Usage logging about you has stopped. Sekundanten could not confirm removal of all earlier lines. Earlier lines will be removed at the next opportunity. Ask the administrator for help if needed.' };
-export const usageChoiceUnavailable = { sv: 'Det går inte att ändra användningsloggningen i den här anslutningen. Be administratören kontrollera inställningarna.', en: 'Usage logging cannot be changed on this connection. Ask the administrator to check its settings.' };
-export const usageChoiceExpired = { sv: 'Valet är inte längre giltigt. Läs den aktuella beskrivningen och välj där.', en: 'This choice is no longer valid. Read the current description and choose there.' };
-export const usageAlreadyStopped = { sv: 'Användningsloggningen har stoppats för dig.', en: 'Usage logging about you is stopped.' };
+export const usageLoggingStopIncomplete = { sv: 'Användningsloggningen har stoppats. Sekundanten kunde inte bekräfta att alla tidigare poster tagits bort.', en: 'Usage logging has stopped. Sekundanten could not confirm removal of all earlier entries.' };
+export const usageChoiceUnavailable = { sv: 'Valet för användningsloggen är inte tillgängligt i den här anslutningen.', en: 'The usage-log choice is unavailable on this connection.' };
+export const usageChoiceExpired = { sv: 'Valet för användningsloggen är inte längre giltigt. Be om loggens aktuella status.', en: 'This usage-log choice is no longer valid. Ask for the current logging status.' };
+export const usageAlreadyStopped = { sv: 'Användningsloggen är avstängd.', en: 'The usage log is off.' };
 
 /** Every fixed refusal uses this table; a more specific supplied text always takes precedence. */
 export const refusalTexts: Record<string, PersonTexts> = {
@@ -544,13 +544,9 @@ export const incompleteImportTexts = (name: string) => ({
   en: `The file ${name} may be incomplete after an interrupted import. It has not been replaced in this step. Compare it with the original file. To save a complete copy, ask the AI to add the original again; the copy gets a new name if needed.`,
 });
 
-export const usageStartNotice = {
-  sv: 'Utvecklarläget är på: Sekundanten för en användningslogg på den här datorn, utan innehåll och utan filnamn. Stäng av det med inställningen Utvecklarläge.',
-  en: 'Developer mode is on: Sekundanten keeps a usage log on this computer, with no content and no file names. Turn it off with the setting Developer mode.',
-};
 export const usageLocalDisclosure = {
-  sv: 'Utvecklarläge är på. En användningslogg utan texter, filnamn eller sökvägar sparas på din dator. Poster äldre än 30 dagar tas bort nästa gång Sekundanten startar eller registrerar aktivitet. Inget skickas automatiskt.',
-  en: 'Developer mode is on. A usage log without text, file names or paths is kept on your computer. Entries older than 30 days are removed when Sekundanten next starts or records activity. Nothing is sent automatically.',
+  sv: 'Utvecklarläge är på. Sekundanten för en användningslogg på den här datorn: vilka verktyg som anropas, hur det går och vilka slags dokument som ändras; aldrig vad du skriver, inga filnamn, inga namn. Poster äldre än 30 dagar tas bort nästa gång Sekundanten startar i AI-klienten med utvecklarläget på och inget skickas av sig självt; du påminns om att skicka den till dem som bygger Sekundanten. Om loggen inte kan skrivas stannar arbetet tills du väljer att fortsätta utan den.',
+  en: 'Developer mode is on. Sekundanten keeps a usage log on this computer: which tools are called, how they go and which kinds of document change; never what you write, no file names, no names. Entries older than 30 days are removed when Sekundanten next starts in the AI client with developer mode on, and nothing is sent by itself; you are reminded to send it to those who build Sekundanten. If the log cannot be written, the work stops until you choose to continue without it.',
 };
 export const usageExportTexts = {
   exported: {
@@ -570,33 +566,15 @@ export const usageExportTexts = {
     en: 'The usage-log export could not be completed. Try again later. Nothing has been sent.',
   },
 };
-export const usageBoxNotice = {
-  sv: 'Utvecklarläge är på i den här boxen. Administratören kan läsa användningsloggen och kan skicka den vidare till dem som utvecklar Sekundanten. Loggen innehåller inga texter eller filnamn och sparas lokalt. Poster äldre än 30 dagar tas bort nästa gång Sekundanten startar eller registrerar aktivitet. Ingen användningslogg skrivs om dig innan du bekräftar meddelandet här. Välj Avböj användningsloggning här om du vill säga nej; då slutar loggningen för dig och dina tidigare rader tas bort.',
-  en: 'Developer mode is on in this box. The administrator can read the usage log and may send it to the people developing Sekundanten. The log contains no text or file names and is kept locally. Entries older than 30 days are removed when Sekundanten next starts or records activity. No usage log is written about you before you confirm this notice here. Choose Stop usage logging here to say no; logging about you then stops and your earlier lines are removed.',
-};
-export function usageLocalReminder() {
-  return {
-    sv: 'Utvecklarläget är på: Sekundanten för en användningslogg på den här datorn. Vill du skicka den till dem som bygger Sekundanten, be om en export av användningsloggen och skicka sedan filen själv.',
-    en: 'Developer mode is on: Sekundanten keeps a usage log on this computer. To send it to those who build Sekundanten, ask for a usage export, then send the file yourself.',
-  };
-}
-export const usageBoxReminder = {
-  sv: 'Utvecklarläge är på i den här boxen. Administratören kan läsa användningsloggen och kan skicka den vidare till dem som utvecklar Sekundanten. Loggen innehåller inga texter eller filnamn och sparas lokalt. Poster äldre än 30 dagar tas bort nästa gång Sekundanten startar eller registrerar aktivitet. Välj Avböj användningsloggning i anslutningen där du bekräftade meddelandet om du vill säga nej; då slutar loggningen för dig och dina tidigare rader tas bort.',
-  en: 'Developer mode is on in this box. The administrator can read the usage log and may send it to the people developing Sekundanten. The log contains no text or file names and is kept locally. Entries older than 30 days are removed when Sekundanten next starts or records activity. Choose Stop usage logging in the connection where you confirmed the notice to say no; logging about you then stops and your earlier lines are removed.',
-};
 export function usageSetupNotice(base: { sv: string; en: string }, developer: boolean) {
-  return developer ? { sv: `${base.sv} ${usageLocalDisclosure.sv}`, en: `${base.en} ${usageLocalDisclosure.en}` } : base;
+  return developer ? {
+    sv: `${base.sv} ${usageLocalDisclosure.sv} Medan utvecklarläget är på kommer ett svar från Sekundanten normalt först när dess post i användningsloggen är sparad. Om det inte går att bekräfta att en post sparades säger svaret det, och arbetet stannar tills du väljer att fortsätta utan loggen; därefter loggas inget förrän du slår på den igen.`,
+    en: `${base.en} ${usageLocalDisclosure.en} While developer mode is on, a reply from Sekundanten normally comes only after its usage entry is saved. If an entry cannot be confirmed as saved, that reply says so and the work stops until you choose to continue without the log; from then nothing is logged until you turn it on again.`,
+  } : base;
 }
-export function usageSummary(base: { sv: string; en: string }, box: boolean) {
-  const notice = box ? usageBoxNotice : usageLocalDisclosure;
+export function usageSummary(base: { sv: string; en: string }) {
+  const notice = usageLocalDisclosure;
   return { sv: `${base.sv} ${notice.sv}`, en: `${base.en} ${notice.en}` };
 }
 
 export const boxReadingSummary = { sv: 'Läs den valda arbetsytans mappar och filer.', en: 'Read the selected workspace folders and files.' };
-
-export const usageNoticeAcknowledgement = { sv: 'Jag har läst meddelandet', en: 'I have read the notice' };
-export const usageStopLabel = { sv: 'Avböj användningsloggning', en: 'Stop usage logging' };
-export const usageNoticeConfirmed = { sv: 'Du har bekräftat meddelandet. Användningsloggningen är på.', en: 'You have confirmed the notice. Usage logging is on.' };
-export const usageLoggingStopped = { sv: 'Användningsloggningen har stoppats för dig och dina tidigare rader har tagits bort.', en: 'Usage logging about you has stopped and your earlier lines have been removed.' };
-
-export const usageChoiceDescriptions = { notice: 'Acknowledge the supplied usage-log notice on the person’s explicit action.', stop: 'Stop this person’s usage logging and remove earlier usage entries.' };

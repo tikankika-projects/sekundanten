@@ -3,12 +3,12 @@
     "node": ">=24.11.0",
     "steps": [
       ["npm", "ci", "--ignore-scripts"],
-      ["npm", "run", "package", "--", "--output-dir", "{OUT}"],
+      ["npm", "run", "package", "--", "--chatgpt", "--output-dir", "{OUT}"],
       ["npm", "run", "package", "--", "--output-dir", "{OUT}", "--platform", "win32"]
     ],
     "network": true,
-    "outputs": ["sekundanten-*.mcpb"],
-    "expect_count": 2,
+    "outputs": ["sekundanten-*.mcpb", "sekundanten-*-chatgpt-test.zip", "sekundanten-*-chatgpt-developer-test.zip"],
+    "expect_count": 4,
     "platforms": ["darwin"]
   }
 }

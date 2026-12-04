@@ -159,8 +159,8 @@ test('imports use the verified inbox beside a distinct recorded own folder and r
     assert.equal(await readFile(join(root, 'Osorterat', saved.receipt.name), 'utf8'), 'Fabricated import.');
     assert.deepEqual((await call(sdk, 'operation_lookup_sek', { operationId: request.operationId })).receipt, saved.receipt);
     assert.deepEqual(connections, [
-      [root, 'Osorterat', created.workspace.ref, undefined, { route: 'client', client: 'fabricated-add-routing' }],
-      [root, own, created.workspace.ref, undefined, { route: 'client', client: 'fabricated-add-routing' }],
+      [root, 'Osorterat', created.workspace.ref, undefined, { route: 'client', client: 'fabricated-add-routing' }, { readOnly: false }],
+      [root, own, created.workspace.ref, undefined, { route: 'client', client: 'fabricated-add-routing' }, { readOnly: false }],
     ]);
     await assert.rejects(lstat(join(root, 'Eget material')), { code: 'ENOENT' });
     const recordPath = join(root, '_system/own-work/material', `${request.operationId}.json`);

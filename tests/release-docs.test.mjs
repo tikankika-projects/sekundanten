@@ -7,6 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 const { version: releaseVersion } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
+test('ChatGPT installation clones and checks the current release version', async () => {
+  const guide = await readFile(new URL('../docs/CHATGPT.md', import.meta.url), 'utf8');
+  assert.ok(guide.includes(`git clone --branch v${releaseVersion} https://github.com/tikankika-projects/sekundanten.git sekundanten`));
+  assert.ok(guide.includes(`Check that it reports version **${releaseVersion}**.`));
+});
+
 async function internalTerms() {
   const releases = [];
   for (const name of await readdir(new URL('../', import.meta.url))) {
@@ -61,7 +67,7 @@ test('the route table distinguishes dated client installation evidence from auto
   assert.ok(table, 'Expected the installation route table');
   assert.deepEqual(table.split('\n'), [
     '| --- | --- |',
-    '| A: Claude Desktop bundle | macOS: not yet tested. Windows: tested with the 0.0.28 test bundle on 25 November 2026 (installed and used; not full readiness). |',
+    '| A: Claude Desktop bundle | macOS: not yet tested. Windows: the 0.0.28 test bundle was installed and used on 25 November 2026, and the 0.0.33 test file was installed and used in Claude Desktop on a Windows 11 work computer on 2 December 2026; neither establishes full readiness. |',
     '| B: GitHub source installation | macOS and Windows: not yet tested. |',
   ]);
   assert.match(readme, /Earlier observations without both a full version and a date are not counted in this table/);

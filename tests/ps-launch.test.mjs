@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { fixtureCredential } from '../tools/fixture-credential.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { rows as readRows, diagnosticFile, cleanupAfterTest, methodReply, checkoutDiagnostics, fixture, serviceEnvironment, temporaryDirectory } from './helpers.mjs';
+import { rows as readRows, diagnosticFile, cleanupAfterTest, methodReply, checkoutDiagnostics, chosenRootFixture, fixture, serviceEnvironment, temporaryDirectory } from './helpers.mjs';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -28,8 +28,8 @@ test('version 2 launch data declares placements, route credentials, runtimes and
   assert.equal(launch.stateDirectory, 'sekundanten');
   assert.equal(launch.stateEnv, 'SEKUNDANTEN_STATE_DIR');
   assert.deepEqual(launch.diagnostics, { argument: '{logDir}', sharing: 'per-process' });
-  assert.deepEqual(Object.keys(launch.placements), ['local-macos', 'local-windows', 'local', 'box', 'local-macos-developer', 'local-windows-developer', 'local-developer', 'box-developer']);
-  for (const [name, placement] of Object.entries(launch.placements)) {
+  assert.deepEqual(Object.keys(launch.placements), ['local-macos', 'local-windows', 'local', 'box', 'local-macos-developer', 'local-windows-developer', 'local-developer', 'box-developer', 'local-reader']);
+  for (const [name, placement] of Object.entries(launch.placements).filter(([name]) => name !== 'local-reader')) {
     const base = name.replace(/-developer$/, '');
     assert.equal(placement.mode, base === 'box' ? 'box' : 'local');
     assert.deepEqual(placement.runtimes, [{ program: 'node', version: '24' }, ...(base === 'local' ? [{ program: 'python', version: '3' }] : [])]);
@@ -49,6 +49,18 @@ test('version 2 launch data declares placements, route credentials, runtimes and
       }
     }
   }
+  const reader = launch.placements['local-reader'];
+  assert.equal(reader.mode, 'local');
+  assert.equal(reader.program, 'node');
+  assert.deepEqual(reader.runtimes, launch.placements.local.runtimes);
+  assert.deepEqual(Object.keys(reader.routes), ['client', 'shell']);
+  assert.deepEqual(reader.routes.client, launch.placements.local.routes.client);
+  assert.deepEqual(reader.routes.shell, {
+    args: ['sekundanten.mjs', '--mode', 'local', '--route', 'shell', '--connection-mode', 'local-stdio',
+      '--bundle', 'method-manifest.json', '--client-label', '{clientLabel}', '--log-dir', '{logDir}',
+      '--read-only', 'true', '--developer-mode', 'false'],
+    credential: { mode: 'file', env: 'SEKUNDANTEN_SHELL_CREDENTIAL_FILE', minBytes: 32 },
+  });
   for (const change of [value => { value.schemaVersion = 1; }, value => { delete value.describeTool; },
     value => { delete value.diagnostics; }, value => { value.placements.local.routes.shell.credential = { mode: 'none' }; },
     value => { value.placements.box.routes.client.credential = { mode: 'none' }; },
@@ -78,7 +90,7 @@ test('the package-root entry resolves its reviewed bundle independently of the w
   await client.close();
 });
 
-for (const placementName of ['local-macos', 'local-windows', 'local', 'box']) for (const routeName of ['client', 'shell']) {
+for (const placementName of ['local-macos', 'local-windows', 'local', 'box', 'local-reader']) for (const routeName of ['client', 'shell']) {
   test(`declared launch reaches its route startup tools on ${placementName}/${routeName}`, async t => {
     const launch = JSON.parse(await readFile(join(packageRoot, 'ps-launch.json'), 'utf8'));
     const route = launch.placements[placementName].routes[routeName];
@@ -87,6 +99,22 @@ for (const placementName of ['local-macos', 'local-windows', 'local', 'box']) fo
     const args = route.args.map(value => value === '{clientLabel}' ? 'fixture-launch' : value === '{logDir}' ? logs : value);
     args[0] = join(packageRoot, args[0]);
     const env = { ...await serviceEnvironment(t), SEKUNDANTEN_STATE_DIR: join(root, 'state'), SEKUNDANTEN_SHELL_CREDENTIAL_FILE: credential };
+    if (placementName === 'local-reader' && routeName === 'shell') {
+      const setupArgs = launch.placements['local-reader'].routes.client.args.map(value => value === '{clientLabel}' ? 'fabricated-reader-setup' : value === '{logDir}' ? logs : value);
+      setupArgs[0] = join(packageRoot, setupArgs[0]);
+      const parent = await chosenRootFixture(t, 'reader-usage');
+      const setup = new Client({ name: 'fabricated-reader-setup', version: '1' });
+      cleanupAfterTest(t, () => setup.close(), 'close');
+      await setup.connect(new StdioClientTransport({ command: process.execPath, args: setupArgs, env, cwd: root, stderr: 'pipe' }));
+      const rootProposal = (await setup.callTool({ name: 'init_workspace_sek', arguments: { root: parent } })).structuredContent;
+      const chosen = await setup.callTool({ name: 'init_workspace_sek', arguments: { root: parent, confirm: rootProposal.confirmation.token } });
+      assert.equal(chosen.structuredContent.rootChosen, true);
+      const location = join(parent, 'Study');
+      const proposal = (await setup.callTool({ name: 'init_workspace_sek', arguments: { location } })).structuredContent;
+      const created = await setup.callTool({ name: 'init_workspace_sek', arguments: { location, confirm: proposal.confirmation.token } });
+      assert.equal(created.structuredContent.ok, true);
+      await setup.close();
+    }
     const client = new Client({ name: 'fabricated-launch', version: '1' });
     cleanupAfterTest(t, () => client.close(), 'close');
     await client.connect(new StdioClientTransport({ command: process.execPath, args, env, cwd: root, stderr: 'pipe' }));
@@ -102,6 +130,16 @@ for (const placementName of ['local-macos', 'local-windows', 'local', 'box']) fo
       assert.match(client.getInstructions(), /^This is a read-only study-folder connection\./);
       assert.equal(client.getInstructions().endsWith(sharedInstructions), true);
       assert.doesNotMatch(client.getInstructions(), /support_discover|support_prepare|method_read_sek/);
+    } else if (placementName === 'local-reader' && routeName === 'shell') {
+      const offered = new Set((await client.listTools()).tools.map(tool => tool.name));
+      const instructions = client.getInstructions();
+      for (const name of instructions.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [])
+        assert.ok(offered.has(name), `Instructions name unavailable tool ${name}`);
+      assert.match(instructions, /Saving happens in the AI client\./);
+      assert.doesNotMatch(instructions, /Save her own text|set-up|upgrade|context|course actions|Each step writes/);
+      assert.match(instructions, /Discover method support with support_discover/);
+      assert.match(instructions, /declared method closure for a component declaration without declaration bodies/);
+      assert.match(instructions, /never retype or re-encode a file/);
     } else assert.equal(client.getInstructions(), manifest.surfaces.instructions.replace(
       'method_read_sek returns exactly one requested text and related ids for separate reads',
       'method_read_sek returns one requested method text, or the declared method closure for a component declaration without declaration bodies, and related ids for separate reads') + sharedInstructions);
@@ -119,12 +157,19 @@ for (const placementName of ['local-macos', 'local-windows', 'local', 'box']) fo
     assert.equal(description.route, routeName);
     if (placementName !== 'box') assert.equal((await client.callTool({ name: 'sekundanten_start', arguments: {} })).structuredContent.notice, notice);
     assert.equal(description.mode, launch.placements[placementName].mode);
+    assert.equal(description.readOnly, box || placementName === 'local-reader');
+    if (placementName === 'local-reader') assert.match(description.workspace, /^workspace:/);
     if (placementName === 'box') {
       assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
       assert.match(description.authenticationText.en, /has not verified who you are/);
       assert.match(description.authenticationText.en, /no special role/);
     }
     await client.close();
+    if (placementName === 'local-reader') {
+      const entries = await readdir(root, { recursive: true });
+      assert.ok(!entries.some(path => path.split(/[\\/]/).includes('usage-log')), 'Reader creates no usage-log folder');
+      assert.ok(!entries.some(path => /(?:^|[\\/])usage-.*\.jsonl$/.test(path)), 'Reader creates no usage rows');
+    }
   });
 }
 

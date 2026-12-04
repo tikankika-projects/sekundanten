@@ -11,13 +11,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { testTime } from './time.mjs';
 import { parse, stringify } from 'yaml';
+import { readArchive, writeArchive } from '../scripts/chatgpt-plugin.mjs';
 
 const root = await realpath(import.meta.dirname + '/..');
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const { build } = JSON.parse(await readFile(join(root, 'release-build.json'), 'utf8'));
 const npmCli = process.env.npm_execpath ?? join(dirname(process.execPath),
   process.platform === 'win32' ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
-let temporary, copy, output, unpacked, entries, manifest, npmCache, npmLogs;
+let temporary, copy, output, chatgptOutput, unpacked, entries, manifest, npmCache, npmLogs;
 const excluded = /(^|\/)(?:tests?|__tests__|\.git|\.claude|ci|scratch|coverage|__pycache__|\.bin)(\/|$)|(^|\/)(?:AGENTS\.md|CLAUDE\.md|\.env(?:\..*)?|\.DS_Store)$|\.(?:map|pyc)$/i;
 
 function run(args, cwd = copy) {
@@ -41,6 +42,7 @@ before(async () => {
   temporary = await realpath(await mkdtemp(join(tmpdir(), 'sek-package-fiction-')));
   copy = join(temporary, 'repository');
   output = join(temporary, 'output');
+  chatgptOutput = join(temporary, 'chatgpt-output');
   unpacked = join(temporary, 'unpacked');
   // Name only software inputs, so this also works in a source release without Git.
   const sources = ['src', 'tools', 'scripts', 'methodology', 'templates', 'vendor', 'kit',
@@ -91,6 +93,8 @@ before(async () => {
     assert.equal(command, 'npm');
     success(run([npmCli, ...args.map(arg => arg === '{OUT}' ? output : arg)]));
   }
+  // Keep the focused ChatGPT fixture separate from the four declared release outputs.
+  success(run([npmCli, 'run', 'package', '--', '--chatgpt', '--output-dir', chatgptOutput]));
   unpack(join(output, `${pkg.name}-${pkg.version}-macos-test.mcpb`), unpacked);
   entries = await files(unpacked);
   manifest = JSON.parse(await readFile(join(unpacked, 'manifest.json'), 'utf8'));
@@ -100,7 +104,8 @@ after(async () => { if (temporary) await rm(temporary, { recursive: true, force:
 test('the declared packaging steps leave exactly the promised archives in the offline fixture', async () => {
   const names = await readdir(output);
   assert.equal(names.length, build.expect_count);
-  assert.deepEqual(names.sort(), [`${pkg.name}-${pkg.version}-windows-test.mcpb`, `${pkg.name}-${pkg.version}-macos-test.mcpb`].sort());
+  assert.deepEqual(names.sort(), [`${pkg.name}-${pkg.version}-windows-test.mcpb`, `${pkg.name}-${pkg.version}-macos-test.mcpb`,
+    `${pkg.name}-${pkg.version}-chatgpt-test.zip`, `${pkg.name}-${pkg.version}-chatgpt-developer-test.zip`].sort());
   for (const name of names) {
     assert.match(name, /^[A-Za-z0-9._\-]+$/);
     assert.ok(build.outputs.some(pattern => new RegExp('^' + pattern.split('*')
@@ -136,7 +141,183 @@ test('the second declared archive is a Windows bundle after both builds reuse th
   assert.equal(windows.version, pkg.version);
   assert.deepEqual(windows.server, manifest.server);
   assert.ok((await files(destination)).includes('dist/index.js'));
+  assert.deepEqual(await files(destination), entries);
+  const mac = structuredClone(manifest);
+  mac.compatibility.platforms = ['win32'];
+  assert.deepEqual(windows, mac, 'Only the declared platform differs');
+  for (const name of entries.filter(name => name !== 'manifest.json'))
+    assert.deepEqual(await readFile(join(destination, name)), await readFile(join(unpacked, name)), name);
 });
+
+test('the separate ChatGPT fixture keeps both modes alongside the four release outputs', async () => {
+  assert.deepEqual((await readdir(chatgptOutput)).sort(), [
+    `${pkg.name}-${pkg.version}-macos-test.mcpb`, `${pkg.name}-${pkg.version}-chatgpt-test.zip`,
+    `${pkg.name}-${pkg.version}-chatgpt-developer-test.zip`,
+  ].sort());
+  assert.deepEqual((await readdir(output)).sort(), [
+    `${pkg.name}-${pkg.version}-macos-test.mcpb`, `${pkg.name}-${pkg.version}-windows-test.mcpb`,
+    `${pkg.name}-${pkg.version}-chatgpt-test.zip`, `${pkg.name}-${pkg.version}-chatgpt-developer-test.zip`,
+  ].sort());
+});
+
+test('the ChatGPT archive adds only its two root declarations and starts from its installed folder', { timeout: testTime(180_000) }, async () => {
+  const archive = join(chatgptOutput, `${pkg.name}-${pkg.version}-chatgpt-test.zip`);
+  const destination = join(temporary, 'chatgpt');
+  unpack(archive, destination);
+  const names = await files(destination);
+  assert.deepEqual(names, [...entries, '.codex-plugin/plugin.json', '.mcp.json'].sort());
+  for (const name of entries)
+    assert.deepEqual(await readFile(join(destination, name)), await readFile(join(unpacked, name)), name);
+  const plugin = JSON.parse(await readFile(join(destination, '.codex-plugin/plugin.json'), 'utf8'));
+  assert.equal(plugin.name, 'sekundanten');
+  assert.equal(plugin.version, pkg.version);
+  assert.equal(plugin.description, 'Sekundanten: method support and your study folder, as a local test version.');
+  assert.equal(plugin.interface.longDescription, 'Sekundanten gives method support for studying and works in your own study folder on this computer: it connects or creates the folder, keeps your own texts and courses, and delivers the method texts. Local test version.');
+  assert.deepEqual(plugin.author, manifest.author);
+  assert.equal(plugin.mcpServers, './.mcp.json');
+  assert.equal(plugin.interface.displayName, 'Sekundanten');
+  assert.ok(plugin.interface.shortDescription.length <= 30);
+  assert.equal(plugin.interface.developerName, manifest.author.name);
+  assert.equal(plugin.interface.category, 'Education');
+  assert.deepEqual(plugin.interface.capabilities, ['Read', 'Write']);
+  const config = JSON.parse(await readFile(join(destination, '.mcp.json'), 'utf8'));
+  const server = config.mcpServers.sekundanten;
+  assert.deepEqual(server, { type: 'stdio', command: 'node', cwd: '.', args: manifest.server.mcp_config.args
+    .map(arg => arg.replaceAll('${__dirname}/', './').replaceAll('${user_config.developer_mode}', 'false')) });
+  assert.doesNotMatch(JSON.stringify({ plugin, config }), /\$\{/);
+  const checked = run(['tools/check-chatgpt.mjs', archive]);
+  success(checked);
+  assert.equal(JSON.parse(checked.stdout).ready, true);
+  const client = new Client({ name: 'fabricated-chatgpt-package-check', version: '1.0.0' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: server.args,
+    cwd: join(destination, server.cwd), stderr: 'pipe',
+    env: { ...process.env, SEKUNDANTEN_STATE_DIR: join(temporary, 'chatgpt-state') } });
+  let stderr = '';
+  transport.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4096); });
+  try {
+    await client.connect(transport);
+    assert.deepEqual(client.getServerVersion(), { name: pkg.name, version: pkg.version }, stderr);
+    const listing = await client.listTools();
+    for (const name of ['sekundanten_start', 'support_discover', 'init_workspace_sek', 'own_work_create'])
+      assert.ok(listing.tools.some(tool => tool.name === name), name);
+    const start = await client.callTool({ name: 'sekundanten_start', arguments: {} });
+    assert.equal(start.structuredContent.loggingNotice.en.includes('Developer mode is on.'), false);
+    const bytes = await readFile(archive);
+    console.log(`ChatGPT smoke: ${bytes.length} bytes; ${names.length} files; sha256 ${createHash('sha256').update(bytes).digest('hex')}; MCP initialise and tools/list passed; developer mode off`);
+  } finally { await client.close(); }
+});
+
+test('the developer ChatGPT archive keeps the same payload and discloses usage logging at start', { timeout: testTime(180_000) }, async () => {
+  const archive = join(chatgptOutput, `${pkg.name}-${pkg.version}-chatgpt-developer-test.zip`);
+  const destination = join(temporary, 'chatgpt-developer');
+  unpack(archive, destination);
+  assert.deepEqual(await files(destination), [...entries, '.codex-plugin/plugin.json', '.mcp.json'].sort());
+  for (const name of entries)
+    assert.deepEqual(await readFile(join(destination, name)), await readFile(join(unpacked, name)), name);
+  const checked = run(['tools/check-chatgpt.mjs', archive]);
+  success(checked);
+  assert.equal(JSON.parse(checked.stdout).name, 'sekundanten-developer');
+  const { mcpServers: { sekundanten: server } } = JSON.parse(await readFile(join(destination, '.mcp.json'), 'utf8'));
+  const home = join(temporary, 'developer-home');
+  await mkdir(home);
+  const client = new Client({ name: 'fabricated-developer-package-check', version: '1.0.0' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: server.args,
+    cwd: join(destination, server.cwd), stderr: 'pipe', env: { ...process.env,
+      HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, 'local'), XDG_CONFIG_HOME: join(home, 'config'),
+      SEKUNDANTEN_STATE_DIR: join(home, 'state') } });
+  try {
+    await client.connect(transport);
+    assert.deepEqual(client.getServerVersion(), { name: pkg.name, version: pkg.version });
+    const listing = await client.listTools();
+    for (const name of ['sekundanten_start', 'support_discover', 'init_workspace_sek', 'own_work_create'])
+      assert.ok(listing.tools.some(tool => tool.name === name), name);
+    const choice = listing.tools.find(tool => tool.name === 'usage_log_choice_sek');
+    assert.deepEqual(choice?.inputSchema.properties.action.enum, ['continue_without_log', 'continue_with_log', 'stop_log']);
+    const start = await client.callTool({ name: 'sekundanten_start', arguments: {} });
+    assert.equal(start.isError, undefined);
+    assert.match(start.structuredContent.loggingNotice.en, /usage log/i);
+    assert.match(start.structuredContent.loggingNotice.en, /choos\w*.*continue.*without.*log/i);
+  } finally { await client.close(); }
+});
+
+test('the checker refuses a valid archive without its versioned mode name', async () => {
+  const path = join(temporary, 'unknown-plugin.zip');
+  await cp(join(chatgptOutput, `${pkg.name}-${pkg.version}-chatgpt-test.zip`), path);
+  const checked = run(['tools/check-chatgpt.mjs', path]);
+  assert.notEqual(checked.status, 0, checked.stdout);
+  assert.match(checked.stderr, /archive name/i);
+});
+
+for (const developer of [false, true]) test(`the checker refuses the ${developer ? 'developer' : 'ordinary'} archive under the other mode's name`, async () => {
+  const filename = `${pkg.name}-${pkg.version}-chatgpt${developer ? '-developer' : ''}-test.zip`;
+  const otherName = `${pkg.name}-${pkg.version}-chatgpt${developer ? '' : '-developer'}-test.zip`;
+  const directory = join(temporary, `misnamed-${developer}`);
+  await mkdir(directory);
+  await cp(join(chatgptOutput, filename), join(directory, otherName));
+  const checked = run(['tools/check-chatgpt.mjs', join(directory, otherName)]);
+  assert.notEqual(checked.status, 0, checked.stdout);
+  assert.match(checked.stderr, /developer.mode|derivation/i);
+});
+
+for (const [label, mutate, reason] of [
+  ['invalid plugin JSON', files => { files['.codex-plugin/plugin.json'] = Buffer.from('{'); }, /JSON/],
+  ['missing interface', files => changeJSON(files, '.codex-plugin/plugin.json', value => { delete value.interface; }), /derivation/],
+  ['long short description', files => changeJSON(files, '.codex-plugin/plugin.json', value => { value.interface.shortDescription = 'x'.repeat(31); }), /derivation/],
+  ['invalid MCP JSON', files => { files['.mcp.json'] = Buffer.from('{'); }, /JSON/],
+  ['argument drift', files => changeJSON(files, '.mcp.json', value => { value.mcpServers.sekundanten.args.push('--fabricated'); }), /derivation/],
+  ['unresolved placeholder', files => changeJSON(files, '.mcp.json', value => { value.mcpServers.sekundanten.args[0] = '${PLUGIN_ROOT}/sekundanten.mjs'; }), /derivation|placeholder/],
+  ['developer mode on', files => changeJSON(files, '.mcp.json', value => { value.mcpServers.sekundanten.args[value.mcpServers.sekundanten.args.length - 1] = 'true'; }), /developer.mode|derivation/i],
+  ...['description', 'longDescription'].flatMap(field => ['MCP', 'stdio', 'method delivery'].map(term =>
+    [`internal term ${term} in ${field}`, files => changeJSON(files, '.codex-plugin/plugin.json', value => {
+      (field === 'description' ? value : value.interface)[field] = `Fabricated ${term} description`;
+    }), /derivation/])),
+  ...[
+    ['literal true', args => { args[args.length - 1] = 'true'; }],
+    ['missing option', args => { args.splice(-2); }],
+    ['duplicate false', args => { args.push('--developer-mode', 'false'); }],
+    ['duplicate true', args => { args.push('--developer-mode', 'true'); }],
+    ['duplicate assignment syntax', args => { args.push('--developer-mode=true'); }],
+  ].map(([label, change]) => [`matching manifest and config with developer mode ${label}`, files => {
+    changeJSON(files, 'manifest.json', value => change(value.server.mcp_config.args));
+    changeJSON(files, '.mcp.json', value => change(value.mcpServers.sekundanten.args));
+  }, /developer.mode/i]),
+  ...['extra.txt', '.codex-plugin/extra.json', 'dist/extra.js', 'node_modules/zod/extra.js',
+    'vendor/init-basis/extra.mjs'].map(name => [`extra payload file ${name}`, files => {
+      files[name] = Buffer.from('Fabricated extra file');
+    }, /Unexpected archive file/]),
+  ['missing entry', files => { delete files['sekundanten.mjs']; }, /Missing archive file/],
+  ['missing method bundle', files => { delete files['method-manifest.json']; }, /Missing archive file/],
+  ['invalid bundle manifest', files => changeJSON(files, 'manifest.json', value => { delete value.server; }), /bundle manifest/],
+  ['unstripped private section', files => { files['methodology/foundation.md'] = Buffer.concat([files['methodology/foundation.md'], Buffer.from('\n## Working Log\n\nFabricated note.\n')]); }, /Unstripped/],
+  ['invalid public metadata', files => { files['methodology/foundation.md'] = Buffer.from(Buffer.from(files['methodology/foundation.md']).toString('utf8').replace('---\n', '---\nprivate_note: Fabricated\n')); }, /public metadata/],
+  ['damaged method body', files => { files['methodology/foundation.md'] = Buffer.concat([files['methodology/foundation.md'], Buffer.from('\nFabricated changed body.\n')]); }, /hash|bytes|mismatch/i],
+]) test(`the ChatGPT checker refuses ${label}`, { timeout: testTime(30_000) }, async () => {
+  const files = readArchive(await readFile(join(chatgptOutput, `${pkg.name}-${pkg.version}-chatgpt-test.zip`)));
+  mutate(files);
+  const directory = join(temporary, 'mutated');
+  await mkdir(directory, { recursive: true });
+  const path = join(directory, `${pkg.name}-${pkg.version}-chatgpt-test.zip`);
+  await writeFile(path, writeArchive(files));
+  const checked = run(['tools/check-chatgpt.mjs', path]);
+  assert.notEqual(checked.status, 0, checked.stdout);
+  assert.match(checked.stderr, reason);
+});
+
+test('the ChatGPT checker refuses contradictory ZIP header names', async () => {
+  const bytes = await readFile(join(chatgptOutput, `${pkg.name}-${pkg.version}-chatgpt-test.zip`));
+  bytes[30] = 'X'.charCodeAt(0);
+  const path = join(temporary, 'contradictory-plugin.zip');
+  await writeFile(path, bytes);
+  const checked = run(['tools/check-chatgpt.mjs', path]);
+  assert.notEqual(checked.status, 0, checked.stdout);
+  assert.match(checked.stderr, /local.*name|name.*differ/i);
+});
+
+function changeJSON(files, name, mutate) {
+  const value = JSON.parse(Buffer.from(files[name]).toString('utf8'));
+  mutate(value);
+  files[name] = Buffer.from(JSON.stringify(value));
+}
 
 test('the manifest declares the approved macOS client launch and package identity', () => {
   assert.equal(manifest.manifest_version, '0.3');
@@ -148,7 +329,7 @@ test('the manifest declares the approved macOS client launch and package identit
   assert.deepEqual(manifest.compatibility, { platforms: ['darwin'], runtimes: { node: pkg.engines.node } });
   assert.equal(manifest.tools_generated, true);
   assert.deepEqual(manifest.user_config, { developer_mode: { type: 'boolean', title: 'Developer mode',
-    description: 'Developer mode (on by default in this test version). Sekundanten keeps a usage log on this computer: which tools are called, how they go and which kinds of document change; never what you write, no file names, no names. At start-up, and during activity at most once an hour, Sekundanten attempts to remove entries older than 30 days. Nothing expires while it is stopped. A reminder, at most once in seven days, explains how to ask for an export and send it yourself to those who build Sekundanten; nothing is sent automatically. Untick to turn it off.',
+    description: 'Developer mode (on by default in this test version). Sekundanten keeps a usage log on this computer: which tools are called, how they go and which kinds of document change; never what you write, no file names, no names. Entries older than 30 days are removed, and nothing is sent by itself; you are reminded to send it to those who build Sekundanten. If the log cannot be written, the work stops until you choose to continue without it. Untick to turn it off.',
     default: true, required: false } });
   assert.deepEqual(manifest.server, { type: 'node', entry_point: 'sekundanten.mjs', mcp_config: {
     command: 'node', args: ['${__dirname}/sekundanten.mjs', '--mode', 'local', '--route', 'client',

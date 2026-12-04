@@ -2,9 +2,9 @@ import { testTime } from './time.mjs';
 import { pathToFileURL } from 'node:url';
 import { protectCredential } from '../tools/fixture-credential.mjs';
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { chmod, cp, link, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -13,7 +13,9 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { WorkspaceInit } from '../dist/init-workspace.js';
+import { initConfig, WorkspaceInit } from '../dist/init-workspace.js';
+import { initWorkspace } from '../vendor/init-basis/basis.mjs';
+import { publicationName } from '../dist/publication-temporary.js';
 import { workspaceReadRef } from '../dist/workspace-read.js';
 import { runDeclarationChecks } from './contract-processes/declarations.mjs';
 import { validDeclaredAction, declaredActionEvidence } from './contract-processes/declared-actions.mjs';
@@ -991,4 +993,222 @@ test('R12 every offered action uses a real tool schema across routes, modes, sco
     else assert.equal(seen.component, 0, 'Box and the local client supply no describe component actions');
     assert.deepEqual(failures, [], `${mode}/${route}: every declared action must be usable`);
   }
+});
+
+const readerTools = ['describe_workspace_sek', 'workspace_tree_sek', 'file_read_sek', 'workspace_file_sek',
+  'sekundanten_start', 'support_discover', 'support_prepare', 'method_read_sek', 'own_work_describe',
+  'own_work_list', 'course_overview', 'own_work_read', 'own_work_operation_read', 'operation_lookup_sek'];
+const readerWriters = ['own_work_create', 'course_folder_create', 'own_work_commit', 'own_work_operation_recover', 'material_add_sek'];
+test('Reader own-work descriptions offer only reading and historical lookup', async t => {
+  const { client } = await connect(t, await provision(t, false), ['--route', 'shell', '--read-only', 'true']);
+  const tools = (await client.listTools()).tools;
+  for (const name of ['own_work_describe', 'own_work_read', 'own_work_operation_read']) {
+    const description = tools.find(tool => tool.name === name).description;
+    assert.doesNotMatch(description, /\bsav(?:e|es|ing)\b|\bspara\b|own_work_create|own_work_commit/i, name);
+    assert.match(description, /read|lookup/i, name);
+  }
+});
+
+for (const tool of ['own_work_list', 'own_work_read']) test(`Reader ${tool} reports no editable text or properties`, async t => {
+  const f = await provision(t), { client: writer } = await connect(t, f, ['--route', 'shell']);
+  const saved = await call(writer, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated capabilities', text: 'Fabricated editable text.\n' });
+  assert.equal(saved.ok, true);
+  const args = tool === 'own_work_list' ? { workspaceId: saved.target.workspaceId } : { target: saved.target };
+  const ordinary = await call(writer, tool, args);
+  const documents = reply => tool === 'own_work_list' ? reply.documents : [reply.document];
+  assert.ok(documents(ordinary).every(document => document.editable === true));
+  if (tool === 'own_work_read') assert.ok(Object.values(ordinary.document.propertyEditable).some(Boolean));
+  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'true']);
+  const reply = await call(client, tool, args);
+  assert.equal(reply.ok, true);
+  for (const document of documents(reply)) {
+    assert.equal(document.editable, false);
+    assert.ok(Object.values(document.propertyEditable ?? {}).every(value => value === false));
+    assert.ok((document.blocks ?? []).every(block => block.editable === false));
+  }
+});
+
+for (const language of ['sv', 'en']) for (const readOnly of [true, false]) test(`${readOnly ? 'Reader' : 'ordinary'} start reports a differing recorded structure: ${language}`, async t => {
+  const f = await provision(t, false);
+  const config = await initConfig(process.cwd(), f.allowed, 'fixture', { stateDir: f.state });
+  config.layout.folders = config.layout.folders.map(folder => folder === 'Eget material' ? 'Earlier own material' : folder);
+  config.layout.components = config.layout.components.map(component => component.kind === 'own' ? { ...component, folder: 'Earlier own material' } : component);
+  const proposal = await initWorkspace(config, { location: f.location });
+  assert.equal((await initWorkspace(config, { location: f.location, confirm: proposal.confirmation.token })).ok, true);
+  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', String(readOnly)], {
+    experimental: { 'nova-ps-extension': { personLanguage: language } },
+  });
+  const start = await call(client, 'sekundanten_start');
+  assert.equal(start.folder.binding, 'bound');
+  assert.equal(start.tools.own_work, 'unavailable');
+  assert.equal(start.say[2], language === 'en'
+    ? `Your folder is connected, but its recorded structure differs from this version. Sekundanten cannot read${readOnly ? '' : ' or save'} your material in that folder.`
+    : `Din mapp är ansluten, men dess sparade struktur skiljer sig från den här versionens. Sekundanten kan inte läsa${readOnly ? '' : ' eller spara'} ditt material i den mappen.`);
+});
+
+for (const option of ['workspace', 'experiment']) test(`Reader refuses --${option} before credentials or state work`, async t => {
+  const root = await temporaryDirectory(t, 'sek-reader-incompatible-');
+  const env = { ...process.env, SEKUNDANTEN_STATE_DIR: join(root, 'state') };
+  delete env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE;
+  const result = spawnSync(process.execPath, ['dist/index.js', '--route', 'shell', '--client-label', 'fixture-reader', '--read-only', 'true',
+    `--${option}`, option === 'workspace' ? join(root, 'workspace') : 'reviewing-and-reworking-text'],
+  { env, encoding: 'utf8', input: '', timeout: testTime(5000) });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'INCOMPATIBLE_OPTIONS\n');
+  assert.deepEqual(await readdir(root), []);
+});
+
+for (const bound of [false, true]) test(`read-only Reader keeps exactly the read tools and Teori, bound ${bound}`, async t => {
+  const f = await provision(t, bound);
+  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'true']);
+  const tools = (await client.listTools()).tools;
+  assert.deepEqual(tools.map(tool => tool.name).sort(), [...readerTools].sort());
+  const description = await call(client, 'describe_workspace_sek');
+  assert.equal(description.readOnly, true);
+  assert.equal(description.mode, 'local');
+  assert.equal(description.serviceMode, 'ordinary');
+  assert.equal(description.capabilities.includes('material.add'), false);
+  assert.equal(description.capabilities.includes('lookup'), bound);
+  assert.equal(description.receiptRetention, undefined);
+  const walk = node => {
+    if (!node || typeof node !== 'object') return;
+    assert.equal(Object.hasOwn(node, 'addTarget'), false);
+    for (const action of [...node.actions ?? [], ...node.operations ?? []]) {
+      assert.equal(readerWriters.includes(action.tool), false);
+      assert.ok(tools.some(tool => tool.name === action.tool), action.tool);
+    }
+    for (const [key, value] of Object.entries(node)) if (key !== 'inputSchema') walk(value);
+  };
+  walk(description);
+  const theory = description.components.find(component => component.label === 'Teori');
+  assert.equal(theory.operations[0].tool, 'method_read_sek');
+  if (bound) {
+    assert.deepEqual(description.callLog.files, ['_system/logs/calls.jsonl', '_system/logs/calls.1.jsonl']);
+    const own = await call(client, 'own_work_describe');
+    for (const capability of ['create', 'commit', 'operationRecover']) assert.equal(own.capabilities[capability], false);
+  }
+  assert.match(description.description.en, /saving happens in the AI client/i);
+  assert.doesNotMatch(description.dataLocationText.en, /program saves|later save|new saved text/i);
+  assert.match(description.dataLocationText.en, /call log.*method-delivery log/);
+  const start = await call(client, 'sekundanten_start');
+  assert.doesNotMatch(start.say.join(' '), /can save|saved in|before continuing to save/i);
+  const prepare = tools.find(tool => tool.name === 'support_prepare');
+  assert.doesNotMatch(prepare.description, /Use own_work_create only/);
+  assert.match(prepare.description, /saving happens in the AI client/i);
+  if (bound) {
+    const method = methodReply(await client.callTool({ name: 'method_read_sek', arguments: {
+      id: 'entry', releaseIdentity: description.components.find(component => component.id === 'methods').releaseIdentity,
+    } }));
+    assert.equal(method.ok, true);
+    assert.ok((await readRows(join(f.location, '_system/logs/delivery.jsonl'))).length > 0);
+    assert.ok((await readRows(join(f.location, '_system/logs/calls.jsonl'))).length > 0);
+  }
+});
+
+test('read-only Reader refuses every writer as unknown with no document, journal or lock effect', async t => {
+  const f = await provision(t), { client: writer } = await connect(t, f, ['--route', 'shell']);
+  const saved = await call(writer, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated kept text', text: 'Fabricated content.\n' });
+  assert.equal(saved.ok, true);
+  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'true']);
+  const read = await call(client, 'own_work_read', { target: saved.target });
+  assert.equal(read.ok, true);
+  assert.ok(read.document.content.includes('Fabricated content.'));
+  const listed = await call(client, 'own_work_list', { workspaceId: saved.target.workspaceId });
+  assert.ok(listed.documents.some(document => document.target.objectId === saved.target.objectId));
+  const before = await snapshotWithoutCallLog(f.location);
+  for (const [name, args] of [
+    ['own_work_create', { operationId: randomUUID(), title: 'Refused creation', text: 'Fixture.\n' }],
+    ['course_folder_create', { operationId: randomUUID(), course: 'Fixture', name: 'Refused folder' }],
+    ...[{ set: { title: 'Refused title' } }, { unset: ['title'] }].map(properties => ['own_work_commit', {
+      target: saved.target, operationId: randomUUID(), expectedRevision: saved.revision, changes: { properties },
+    }]),
+    ['own_work_operation_recover', { target: saved.target, operationId: randomUUID() }],
+    ['material_add_sek', { operationId: randomUUID(), under: workspaceReadRef('Osorterat'), name: 'refused.txt', mediaType: 'text/plain', content: 'Rml4dHVyZS4=' }],
+    ...setupTools.map(name => [name, {}]), ['usage_export_sek', {}],
+  ]) {
+    const reply = await client.callTool({ name, arguments: args });
+    assert.equal(reply.isError, true, name);
+    assert.match(reply.content[0].text, /not found|unknown tool/i, name);
+    assert.deepEqual(await snapshotWithoutCallLog(f.location), before, name);
+  }
+  const unseen = randomUUID();
+  assert.equal((await call(client, 'operation_lookup_sek', { operationId: unseen })).code, 'NOT_FOUND');
+  assert.equal((await call(client, 'own_work_operation_read', { target: saved.target, operationId: unseen })).code, 'NOT_FOUND');
+});
+
+for (const tool of ['workspace_tree_sek', 'file_read_sek', 'workspace_file_sek', 'own_work_list', 'own_work_read']) for (const readOnly of [true, false]) {
+  test(`${readOnly ? 'read-only' : 'ordinary'} ${tool} ${readOnly ? 'preserves' : 'cleans'} a publication pair`, async t => {
+    const f = await provision(t), { client: writer } = await connect(t, f, ['--route', 'shell']);
+    const saved = await call(writer, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated publication pair', text: 'Fabricated bytes.\n' });
+    await writer.close();
+    const directory = join(f.location, 'Eget material'), name = (await readdir(directory)).find(name => name.endsWith('.md'));
+    const path = join(directory, name), temporary = join(directory, publicationName(name, randomUUID()));
+    await link(path, temporary);
+    const lock = join(f.location, '_system/own-work/journal/workspace.lock'), beforeLock = await stat(lock);
+    const { client } = await connect(t, f, ['--route', 'shell', '--read-only', String(readOnly)]);
+    const before = await snapshotWithoutCallLog(f.location);
+    const args = tool === 'workspace_tree_sek' ? { under: workspaceReadRef('Eget material') }
+      : tool === 'own_work_list' ? { workspaceId: saved.target.workspaceId }
+      : tool === 'own_work_read' ? { target: saved.target } : { ref: workspaceReadRef('Eget material/' + name) };
+    const reply = await call(client, tool, args);
+    if (readOnly && ['file_read_sek', 'workspace_file_sek', 'own_work_read'].includes(tool)) {
+      assert.equal(reply.code, 'NOT_FOUND');
+      assert.equal(reply.effect, 'none');
+    } else {
+      assert.equal(reply.ok, true, JSON.stringify(reply));
+      const entries = tool === 'own_work_list' ? reply.documents : reply.entries;
+      if (readOnly) assert.equal(entries.some(entry => entry.name === name), false);
+      else if (tool === 'own_work_list' || tool === 'workspace_tree_sek') assert.ok(entries.some(entry => entry.name === name));
+    }
+    if (!readOnly) {
+      assert.equal((await stat(path)).nlink, 1);
+      await assert.rejects(stat(temporary), { code: 'ENOENT' });
+      return;
+    }
+    assert.equal((await stat(path)).nlink, 2);
+    assert.equal((await stat(temporary)).nlink, 2);
+    const afterLock = await stat(lock);
+    for (const field of ['ino', 'size', 'mtimeMs', 'ctimeMs']) assert.equal(afterLock[field], beforeLock[field], field);
+    assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
+  });
+}
+
+for (const tool of ['own_work_operation_read', 'operation_lookup_sek']) test(`Reader ${tool} withholds a publication pair without changing history or its writer lock`, async t => {
+  const f = await provision(t), { client: writer } = await connect(t, f, ['--route', 'shell']);
+  const saved = await call(writer, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated history pair', text: 'Fabricated bytes.\n' });
+  const operationId = randomUUID();
+  assert.equal((await call(writer, 'own_work_commit', { target: saved.target, operationId, expectedRevision: saved.revision,
+    changes: { properties: { set: { title: 'Fabricated updated title' } } } })).state, 'confirmed');
+  await writer.close();
+  const path = join(f.location, 'Eget material', saved.name), temporary = join(f.location, 'Eget material', publicationName(saved.name, randomUUID()));
+  await link(path, temporary);
+  const lock = join(f.location, '_system/own-work/journal/workspace.lock'), beforeLock = await stat(lock);
+  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'true']);
+  const before = await snapshotWithoutCallLog(f.location);
+  const args = { operationId, ...(tool === 'own_work_operation_read' ? { target: saved.target } : {}) };
+  const reply = await call(client, tool, args);
+  assert.equal(reply.code, 'NOT_FOUND', JSON.stringify(reply));
+  assert.equal(reply.effect, 'none');
+  assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
+  const afterLock = await stat(lock);
+  for (const field of ['ino', 'size', 'mtimeMs', 'ctimeMs']) assert.equal(afterLock[field], beforeLock[field], field);
+  await rm(temporary);
+  assert.equal((await call(client, tool, args)).state, 'confirmed');
+});
+
+for (const value of ['', 'TRUE', 'yes', '1']) test(`invalid --read-only ${JSON.stringify(value)} refuses strictly`, async t => {
+  assert.match(await refusedLaunch(t, await provision(t, false), ['--read-only', value]), /INCOMPATIBLE_OPTIONS/);
+});
+for (const extra of [['--route', 'client'], ['--route', 'shell', '--mode', 'box']]) {
+  test(`read-only refuses incompatible launch ${extra.join(' ')}`, async t => {
+    assert.match(await refusedLaunch(t, await provision(t, false), ['--read-only', 'true', ...extra]), /INCOMPATIBLE_OPTIONS/);
+  });
+}
+
+test('explicit read-only false preserves the ordinary writable shell', async t => {
+  const f = await provision(t), { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'false']);
+  const tools = (await client.listTools()).tools.map(tool => tool.name);
+  for (const name of readerWriters) assert.ok(tools.includes(name), name);
+  assert.equal((await call(client, 'describe_workspace_sek')).readOnly, false);
 });

@@ -1,8 +1,7 @@
-import type { BoxUsage } from './usage-box.js';
-import { usageSetupNotice, usageStartNotice, usageExportTexts, usageLocalReminder, usageBoxReminder, personLanguage } from './person-texts.js';
-import type { UsageSession } from './usage-log.js';
-import { usageExportSchema, type UsageStore } from './usage-log.js';
-import { installUsageLogging } from './usage-observer.js';
+import { usageSetupNotice, usageExportTexts, personLanguage } from './person-texts.js';
+import { usageExportSchema, usageClient } from './usage-log.js';
+import { installUsageLogging, type UsageLogConnection } from './usage-observer.js';
+import { usageChoiceTool, usageExportTool, usageStatusTool } from './vendor/usage-log/src/usage-log.js';
 import type { ServiceMode } from './service-config.js';
 import { hasSetupProposal } from './setup-proposal.js';
 import { refusalTexts, releaseMismatch, unknownMethod, withSetupFailureTexts, courseSavingNotice } from './person-texts.js';
@@ -38,7 +37,7 @@ import { OwnWorkStore } from "./own-work-store.js";
 import { ReadRefusal } from "./workspace-read.js";
 import { OwnWorkError, refuse, isUuid } from "./own-work-document.js";
 import { registerOwnWorkTools } from "./own-work-server.js";
-import { workspaceOperations, methodInput, serviceIntroduction } from "./shell-declarations.js";
+import { workspaceOperations, methodInput, serviceIntroduction, readerIntroduction, readerLoggingNotice } from "./shell-declarations.js";
 import { registerNovaSurface, versionNotice } from "./nova-surface.js";
 import { contextReplySchema, type ContextInit } from "./init-context.js";
 import { courseReplySchema, type CourseInit } from "./init-course.js";
@@ -159,10 +158,12 @@ export function createServer(
   catalogue: Catalogue,
   diagnostics: Diagnostics,
   identity: ServerIdentity,
-  launch?: { boxUsage?: BoxUsage; usage?: UsageSession; usageExport?: UsageStore; serviceMode?: ServiceMode; clientLabel?: string | undefined; route?: ConsumerRoute; connectionMode?: ConnectionMode; checkCredential?: () => Promise<void>; addHashLimit?: number | undefined; profile?: ExperimentProfile; selectedSource?: SelectedSource;
+  launch?: { readOnly?: boolean; serviceMode?: ServiceMode; clientLabel?: string | undefined; route?: ConsumerRoute; connectionMode?: ConnectionMode; checkCredential?: () => Promise<void>; addHashLimit?: number | undefined; profile?: ExperimentProfile; selectedSource?: SelectedSource;
     workspace?: { check: Workspace; init: WorkspaceInit; refresh?: () => Promise<void>; context?: ContextInit; courses?: CourseInit } },
+  usageLog?: UsageLogConnection,
 ) {
   const selectedSource = launch?.selectedSource;
+  const readOnly = launch?.readOnly ?? false;
   // Only trusted launch fixes the route; the optional label records the consumer claim.
   const route = launch?.route ?? 'client', connectionMode = launch?.connectionMode ?? 'local-stdio';
   const personActions = offersPersonActions(route, connectionMode);
@@ -295,13 +296,13 @@ export function createServer(
     const binding = JSON.stringify([workspace!.check.boundPath, check.ref, workspace!.check.bindingRevision]);
     const destination = ownWorkDestination(check, declaredOwn as string);
     if (!destination.ok) refuse(destination.code);
-    return ownStore.get(binding, () => OwnWorkStore.connectFolder(workspace!.check.boundPath!, destination.folder, check.ref!, undefined, caller));
+    return ownStore.get(binding, () => OwnWorkStore.connectFolder(workspace!.check.boundPath!, destination.folder, check.ref!, undefined, caller, { readOnly }));
   }
   async function prepareMaterialRead(binding: { path: string; ref: string }, folder: string) {
     const current = await workspace!.check.readBinding(), revision = workspace!.check.bindingRevision;
     if (!current || current.path !== binding.path || current.ref !== binding.ref) refuse('READ_UNAVAILABLE');
     const key = JSON.stringify([binding.path, binding.ref, revision]);
-    const store = await ownStore.get(key, () => OwnWorkStore.connectFolder(binding.path, declaredOwn as string, binding.ref, undefined, caller));
+    const store = await ownStore.get(key, () => OwnWorkStore.connectFolder(binding.path, declaredOwn as string, binding.ref, undefined, caller, { readOnly }));
     if (folder === declaredOwn) await store.prepareMaterialRead();
     else {
       const parts = folder.split('/');
@@ -321,7 +322,7 @@ export function createServer(
     const destination = ownWorkDestination(check, workspace!.init.config.layout.inbox!);
     if (!destination.ok) refuse(destination.code);
     const binding = JSON.stringify([workspace!.check.boundPath, check.ref, workspace!.check.bindingRevision]);
-    return importedStore.get(binding, () => OwnWorkStore.connectFolder(workspace!.check.boundPath!, destination.folder, check.ref!, undefined, caller));
+    return importedStore.get(binding, () => OwnWorkStore.connectFolder(workspace!.check.boundPath!, destination.folder, check.ref!, undefined, caller, { readOnly }));
   }
   /** Historical lookup follows the intact recorded destination without granting admission to a new add. */
   async function importLookupStore() {
@@ -335,26 +336,26 @@ export function createServer(
     const folder = components.find(component => component.kind === "own")?.folder;
     if (folder === undefined) refuse("WORKSPACE_NOT_PROVISIONED");
     const binding = JSON.stringify([root, check.ref, folder, workspace!.check.bindingRevision]);
-    return lookupStore.get(binding, () => OwnWorkStore.connectFolder(root, folder, check.ref!, undefined, caller));
+    return lookupStore.get(binding, () => OwnWorkStore.connectFolder(root, folder, check.ref!, undefined, caller, { readOnly }));
   }
   const methodInstructions = catalogue.surfaces.instructions.replace(
     'method_read_sek returns exactly one requested text and related ids for separate reads',
     'method_read_sek returns one requested method text, or the declared method closure for a component declaration without declaration bodies, and related ids for separate reads');
+  const readerInstructions = 'This is a read-only study-folder connection. Discover method support with support_discover before preparing or reading a method from this release; use an identifier and the release identity it returns. A connected study folder is required for support_discover, support_prepare and method_read_sek. Call describe_workspace_sek to check the connection; if no study folder is connected, use the local client connection to choose or connect one. Read saved texts with own_work_read. Saving happens in the AI client. Ask her to place files in Osorterat herself when you do not hold their exact bytes; never retype or re-encode a file. Files she places there herself can be found through the workspace tree; file_read_sek returns admitted files as bytes, decoding text, and Sekundanten cannot yet read PDF or image content. Each method tool reply is one text block containing the complete reply. method_read_sek returns one requested method text, or the declared method closure for a component declaration without declaration bodies, and related ids for separate reads; support_prepare returns its complete declared dependency bundle.';
   const server = new McpServer(identity, {
-    instructions: (box ? 'This is a read-only study-folder connection. Call describe_workspace_sek for the connected folder, the test-version notice and supplied person texts. Use workspace_tree_sek with declared scope and folder references, and file_read_sek with an issued file reference. Follow the declared actions and display supplied warnings in their announced language. If no study folder is connected, ask the administrator to connect it.' : methodInstructions) +
+    instructions: (box ? 'This is a read-only study-folder connection. Call describe_workspace_sek for the connected folder, the test-version notice and supplied person texts. Use workspace_tree_sek with declared scope and folder references, and file_read_sek with an issued file reference. Follow the declared actions and display supplied warnings in their announced language. If no study folder is connected, ask the administrator to connect it.' : readOnly ? readerInstructions : methodInstructions) +
       (workspace && (box || route === 'shell') ? ' Mention the test-version notice returned by describe_workspace_sek once at the start, in their announced language' +
         (production ? ', and state the version reported by sekundanten_start.' : '.')
         : production ? ' Mention the test-version notice returned by sekundanten_start once at the start, in their announced language, and state the version reported by sekundanten_start.'
         : ` Mention this notice to the person once at the start: ${versionNotice(undefined, box || route === 'shell')}`) +
       (box ? ' This connection is read-only; set-up, upgrade, context and course actions are unavailable.'
-        : !personActions ? ' Set-up, upgrade, context and course actions are unavailable on this connection.' : ''),
+        : !personActions && !readOnly ? ' Set-up, upgrade, context and course actions are unavailable on this connection.' : ''),
   });
   installToolFailureBoundary(server, () => workspace?.init.config.personLanguage);
-  const usageLogging = launch?.usage ? installUsageLogging(server.server, launch.usage, async () => {
-    const wording = box ? usageBoxReminder : usageLocalReminder();
-    return wording[personLanguage(workspace?.init.config.personLanguage)];
-  }, () => production && !box && route === 'client' && launch.serviceMode === 'developer' && workspace!.check.boundPath
-    ? usageStartNotice[personLanguage(workspace!.init.config.personLanguage)] : undefined) : undefined;
+  const usageSession = () => usageLog!.session ??= usageLog!.log.session(route, usageClient(server.server.getClientVersion()?.name ?? ''));
+  const usageEnabled = usageLog && !box && personActions && launch?.serviceMode === 'developer';
+  const usageLogging = usageEnabled ? installUsageLogging(server.server, usageLog, usageSession,
+    () => personLanguage(workspace?.init.config.personLanguage)) : undefined;
   if (launch?.checkCredential) installShellCredentialGuard(server.server, launch.checkCredential);
   installCallLogging(server.server, result => {
     if (!production) return undefined;
@@ -365,11 +366,11 @@ export function createServer(
     return workspace!.check.logDestination();
   }, catalogue.releaseIdentity, async (target, row) => {
     // Logging stays best effort, including when retired records appeared after the call began.
-    if (await inspectStudyFolder(target.path, target.ref) !== 'older') await appendLog(target, 'calls.jsonl', row);
+    if (await inspectStudyFolder(target.path, target.ref, { readOnly }) !== 'older') await appendLog(target, 'calls.jsonl', row);
   }, caller);
   server.server.oninitialized = () => {
     binding.initialise(server.server.getClientVersion()?.name);
-    if (launch?.usage) { launch.usage.clientName(server.server.getClientVersion()?.name ?? ''); void launch.usage.open(); }
+    if (usageEnabled) usageSession();
     const extension = server.server.getClientCapabilities()?.experimental?.['nova-ps-extension'];
     const choice = extension && typeof extension === 'object' ? (extension as Record<string, unknown>).personLanguage : null;
     const language = basisPlatform().languageTag(choice) ? choice : null;
@@ -512,7 +513,7 @@ export function createServer(
     },
     async () => execute("support_discover", () => catalogue.discover()),
   );
-  const courseSavingDescription = courseSavingNotice.sv + ' / ' + courseSavingNotice.en + ' Use own_work_create only on their decision. Say something is saved only after a reply confirms it was saved.';
+  const courseSavingDescription = readOnly ? readerIntroduction.description.sv + ' / ' + readerIntroduction.description.en : courseSavingNotice.sv + ' / ' + courseSavingNotice.en + ' Use own_work_create only on their decision. Say something is saved only after a reply confirms it was saved.';
   if (!box) server.registerTool(
     "support_prepare",
     {
@@ -547,7 +548,7 @@ export function createServer(
       // Keep the basis call and binding together; overlapping calls must retry.
       const work = serialiseInit(() => initialise({ ...(root !== undefined ? { root } : {}), ...(location !== undefined ? { location } : {}), ...(confirm !== undefined ? { confirm } : {}) }, extra.signal), busyInit);
       const reply = await work;
-      reply.loggingNotice = usageSetupNotice(workspaceLoggingNotice, launch?.serviceMode === 'developer');
+      reply.loggingNotice = usageSetupNotice(workspaceLoggingNotice, !!usageEnabled);
       const presented = withPersonView(withSetupFailureTexts(reply.ok ? reply : { ...reply, scopes: [] }, workspace!.init.config.personLanguage));
       const destination = initDestinations.get(reply);
       if (destination) initDestinations.set(presented, destination);
@@ -567,7 +568,7 @@ export function createServer(
   );
   if (workspace) registerNovaSurface(server, identity, instanceId, workspace, production, production && workspace.init.config.layout.inbox !== undefined
     ? { store: inboxStore, lookupStore: importLookupStore, folder: workspace.init.config.layout.inbox, hashLimit: launch?.addHashLimit } : undefined,
-    !box ? catalogue : undefined, production ? importLookupStore : undefined, { ...(launch?.boxUsage ? { boxUsage: launch.boxUsage } : {}), ...(launch?.usage ? { usage: launch.usage } : {}), serviceMode: launch?.serviceMode ?? 'ordinary', route, connectionMode, caller, ...(production ? { prepareMaterialRead } : {}) });
+    !box ? catalogue : undefined, production ? importLookupStore : undefined, { readOnly, serviceMode: launch?.serviceMode ?? 'ordinary', route, connectionMode, caller, ...(production && !readOnly ? { prepareMaterialRead } : {}) });
   /**
    * Steps after setup act on an intact current binding only: the bound root itself, its marker, reservation, mode and every
    * recorded folder as the runtime check judges them. A diverged binding is refused before any write; the reply never carries its path.
@@ -742,7 +743,7 @@ export function createServer(
         ...(route === 'client' && !box ? { workspaceRef: folder === 'unbound' ? null : check.ref ?? null,
           dataLocationText: older ? olderStudyFolderDataLocationText : serviceIntroduction.dataLocationText } : {}),
         notice: versionNotice(workspace!.init.config.personLanguage, route === 'shell'),
-        loggingNotice: usageSetupNotice(older ? olderStudyFolderLoggingNotice : workspaceLoggingNotice, launch?.serviceMode === 'developer'),
+        loggingNotice: usageSetupNotice(older ? olderStudyFolderLoggingNotice : readOnly ? readerLoggingNotice : workspaceLoggingNotice, !!usageEnabled),
         folder: { binding: folder, message: older ? questionText(olderStudyFolder.sv, olderStudyFolder.en) : driveUnavailable ? questionText(driveUnsupported.sv, driveUnsupported.en) : check.message },
         methods: discovered.available,
         tools: {
@@ -765,8 +766,12 @@ export function createServer(
             : pointerCode === 'POINTER_INVALID' ? questionText(`Den sparade anslutningen till studiemappen går inte att använda. ${reconnectAdvice}`, `The saved connection to the study folder cannot be used. ${reconnectAdvice}`)
             : folder === 'unbound' && !personActions ? questionText('Den här Sekundanten har ingen mapp ansluten än. Använd klientanslutningen lokalt för att välja eller skapa en mapp.', 'This Sekundanten has no folder connected yet. Use the local client route to choose or create a folder.')
             : folder === "unbound" ? questionText("Den här Sekundanten har ingen mapp ansluten än. Om du redan har en mapp kan du be Sekundanten ansluta den och berätta var den finns. Annars kan Sekundanten skapa en mapp på din dator om du säger ja. Först får du se var den hamnar.", 'This Sekundanten has no folder connected yet. If you already have a folder, ask Sekundanten to connect it and say where it is. Otherwise, Sekundanten can create a folder on your computer if you say yes. You see where it will be first.')
-            : folder === "bound" && own === undefined ? questionText("Din mapp är ansluten, men dess sparade struktur skiljer sig från den här versionens. Sekundanten kan inte läsa eller spara ditt material i den mappen.", 'Your folder is connected, but its recorded structure differs from this version. Sekundanten cannot read or save your material in that folder.')
+            : folder === "bound" && own === undefined ? readOnly
+              ? questionText('Din mapp är ansluten, men dess sparade struktur skiljer sig från den här versionens. Sekundanten kan inte läsa ditt material i den mappen.', 'Your folder is connected, but its recorded structure differs from this version. Sekundanten cannot read your material in that folder.')
+              : questionText("Din mapp är ansluten, men dess sparade struktur skiljer sig från den här versionens. Sekundanten kan inte läsa eller spara ditt material i den mappen.", 'Your folder is connected, but its recorded structure differs from this version. Sekundanten cannot read or save your material in that folder.')
+            : folder === "bound" && readOnly ? questionText(readerIntroduction.description.sv, readerIntroduction.description.en)
             : folder === "bound" ? questionText(`Din mapp finns på din dator. Du kan spara arbetet i en kurs och välja mapp i kursen. Utan kursval sparas det i ${own}.`, `Your folder is on your computer. You can save work in a course and choose a folder inside it. Without a course selection it is saved in ${own}.`)
+            : readOnly ? questionText('Anslutningen till din mapp fungerar inte som den ska. Filer som fortfarande kan kontrolleras går att läsa. Du sparar i AI-klienten. Metodleveranser kan loggas när anslutningen fungerar igen.', 'The connection to your folder is not working correctly. Files that can still be checked remain readable. Saving happens in the AI client. Method deliveries can be logged when the connection works again.')
             : questionText("Anslutningen till din mapp fungerar inte som den ska. Filer som fortfarande kan kontrolleras går att läsa. Sekundanten kan inte spara ditt material eller skriva listan över levererade texter förrän anslutningen fungerar igen.", 'The connection to your folder is not working correctly. Files that can still be checked remain readable. Sekundanten cannot save your material or record the delivered texts until the connection works again.'),
           driveUnavailable ? questionText('Om anslutningen fortfarande inte kan användas, be den som satte upp Sekundanten kontrollera inställningarna.', 'If the connection still cannot be used, ask whoever set up Sekundanten to check its settings.')
             : unreadableConnection ? questionText('Sekundanten kan inte avgöra om dokumenten i Min riktning finns där. Kontrollera anslutningen till mappen.', 'Sekundanten cannot determine whether the My direction documents are there. Check the folder connection.')
@@ -775,26 +780,70 @@ export function createServer(
               ? questionText('Din mapp är ansluten. Nästa steg är att gå igenom Min riktning; du kan säga nej.', 'Your folder is connected. The next step is My direction; you may say no.')
               : contextPresence === 'present' ? questionText('Din mapp är ansluten och de båda dokumenten i Min riktning finns där.', 'Your folder is connected and both My direction documents are there.')
               : questionText('Din mapp är ansluten, men Sekundanten kan inte avgöra om dokumenten i Min riktning finns där. Kontrollera anslutningen till mappen.', 'Your folder is connected, but Sekundanten cannot determine whether the My direction documents are there. Check the folder connection.')
+              : readOnly ? questionText('Kontrollera anslutningen till mappen. Du sparar i AI-klienten.', 'Check the folder connection. Saving happens in the AI client.')
               : questionText('Kontrollera anslutningen till mappen innan du fortsätter med att spara.', 'Check the folder connection before continuing to save.'),
-          questionText(usageSetupNotice(workspaceLoggingNotice, launch?.serviceMode === 'developer').sv, usageSetupNotice(workspaceLoggingNotice, launch?.serviceMode === 'developer').en), questionText(stateFolderNotice.sv, stateFolderNotice.en),
+          questionText(usageSetupNotice(readOnly ? readerLoggingNotice : workspaceLoggingNotice, !!usageEnabled).sv, usageSetupNotice(readOnly ? readerLoggingNotice : workspaceLoggingNotice, !!usageEnabled).en), questionText(stateFolderNotice.sv, stateFolderNotice.en),
         ],
       };
       return { ...(result.ok ? {} : { isError: true }), structuredContent: result, content: [{ type: "text" as const, text: JSON.stringify(result) }] };
     },
   );
+  if (usageEnabled) server.registerTool(usageChoiceTool('sek'), {
+    description: 'Change usage logging only on the person’s request. Continue without a failed log, turn logging on again, or stop logging. The service cannot prove that the person, rather than the AI alone, asked.',
+    inputSchema: z.strictObject({ action: z.enum(['continue_without_log', 'continue_with_log', 'stop_log']) }),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  }, async ({ action }) => {
+    const session = usageSession();
+    const { blocks, ...result } = await (action === 'continue_without_log' ? session.continueWithoutLog('yes')
+      : action === 'continue_with_log' ? session.continueWithLog() : session.stopLog('yes'));
+    const words = {
+      continued: 'persisted' in result && !result.persisted ? {
+        sv: 'Du kan fortsätta utan användningsloggen i den här anslutningen, men valet kunde inte sparas. Användningsloggen kan slås på igen efter en omstart.',
+        en: 'You can continue without the usage log in this connection, but the choice could not be saved. Usage logging may start again after a restart.',
+      } : { sv: 'Du kan fortsätta utan användningsloggen.', en: 'You can continue without the usage log.' },
+      already: action === 'continue_with_log'
+        ? { sv: 'Användningsloggen är redan på.', en: 'Usage logging is already on.' }
+        : { sv: 'Användningsloggen är redan avstängd.', en: 'Usage logging is already off.' },
+      'not-asked': {
+        sv: 'Det går inte att göra det här valet nu, så användningsloggen har inte ändrats.',
+        en: 'This choice is not available now, so usage logging has not changed.',
+      },
+      resumed: { sv: 'Användningsloggen är på igen.', en: 'Usage logging is on again.' },
+      stopped: { sv: 'Användningsloggen kunde inte slås på.', en: 'The usage log could not be turned on.' },
+    };
+    const language = personLanguage(workspace?.init.config.personLanguage);
+    return { structuredContent: result, content: [{ type: 'text' as const, text: JSON.stringify(result) },
+      { type: 'text' as const, text: words[result.status][language] },
+      ...blocks.map(words => ({ type: 'text' as const, text: words[language] }))] };
+  });
   // A chat client acts for her on her explicit request: only the learner actor may save (docs/own-work.md).
-  if (production && personActions && launch?.usageExport) server.registerTool('usage_export_sek', {
+  if (production && personActions && !box && usageLog) server.registerTool(usageExportTool('sek'), {
     description: "Call only when the person asks for a usage-log export. Make a local copy named usage-export.jsonl in Sekundanten's usage-log folder; send nothing. No destination or recipient can be supplied. On macOS use Finder’s Go → Go to Folder; on Windows use File Explorer’s address bar. The installation guide names the default or installer-selected usage folder. The person sends the file themselves. The service cannot prove that the person, rather than the AI alone, asked. Pass on the supplied export status text in the person's language.",
     inputSchema: emptyToolInput, outputSchema: usageExportSchema,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, async () => {
     await usageLogging?.settle();
-    const result = await launch.usageExport!.export();
+    const result = await usageLog.log.export();
     return { ...(result.status === 'failed' ? { isError: true } : {}), structuredContent: result,
       content: [{ type: 'text' as const, text: JSON.stringify(result) },
         { type: 'text' as const, text: usageExportTexts[result.status][personLanguage(workspace!.init.config.personLanguage)] }] };
   });
-  if (production) registerOwnWorkTools(server, identity, folderStore, "learner", "folder", instanceId, route, () => workspace!.init.config.personLanguage);
+  if (production && personActions && !box && usageLog) server.registerTool(usageStatusTool('sek'), {
+    description: 'Read usage-log status without changing logging or stored rows. Pass on the supplied status text in the person’s language.',
+    inputSchema: emptyToolInput,
+    outputSchema: z.strictObject({ enabled: z.boolean(), choice: z.enum(['none', 'off']), writable: z.enum(['yes', 'no', 'unknown']),
+      oldestDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), newestDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), rows: z.number().int().nonnegative() }),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+  }, async () => {
+    const result = await usageLog.log.status();
+    const words = {
+      en: `Usage log: Developer mode is ${result.enabled ? 'on' : 'off'}. Can write: ${result.writable}. ${result.choice === 'off' ? 'Logging is off. An unreadable logging choice also reports off.' : 'No choice to stop logging is known to this connection.'} Stored rows: ${result.rows}. Oldest day: ${result.oldestDay ?? 'none'}. Newest day: ${result.newestDay ?? 'none'}.`,
+      sv: `Användningslogg: Utvecklarläge är ${result.enabled ? 'på' : 'av'}. Kan skrivas: ${{ yes: 'ja', no: 'nej', unknown: 'okänt' }[result.writable]}. ${result.choice === 'off' ? 'Loggningen är avstängd. Ett loggningsval som inte kan läsas visas också som avstängt.' : 'Den här anslutningen känner inte till något val att stänga av loggningen.'} Sparade poster: ${result.rows}. Äldsta dag: ${result.oldestDay ?? 'ingen'}. Nyaste dag: ${result.newestDay ?? 'ingen'}.`,
+    };
+    return { structuredContent: result, content: [{ type: 'text' as const, text: JSON.stringify(result) },
+      { type: 'text' as const, text: words[personLanguage(workspace!.init.config.personLanguage)] }] };
+  });
+  if (production) registerOwnWorkTools(server, identity, folderStore, "learner", "folder", instanceId, route, () => workspace!.init.config.personLanguage, readOnly);
   if (selectedSource) server.registerTool(
     "content_read",
     {
