@@ -4,8 +4,6 @@ import { open as probeOpen } from 'node:fs/promises';
 import { createServer as probeServer, createConnection as probeConnection } from 'node:net';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import childProcesses from 'node:child_process';
-import { EventEmitter } from 'node:events';
 import { constants } from 'node:fs';
 import filesystem from 'node:fs/promises';
 import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
@@ -14,19 +12,34 @@ import { createConnection, createServer, Server } from 'node:net';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
 import { createUsageLock, createUsageRows, familyTexts, openUsageLog, resolveUsageFolders, UsageLogError } from '../src/usage-log.ts';
 
 const childProbeTimeoutMs = 10000;
 const storeNeeds = process.platform === 'win32' ? ['an exclusive file lock'] : ['a Unix socket'];
 const nativeNeeds = process.platform === 'darwin' ? ['a child process', 'an exclusive file lock'] : storeNeeds;
 const facilities = await probeFacilities([...new Set([...storeNeeds, ...nativeNeeds, ...(process.platform === 'win32' ? [] : ['a child process', 'a Unix socket'])])]);
-async function probeFacilities(needs) {
+// A real child can be held by IPC while the parent controls its diagnostic clock.
+function probeChild(root, { source = '', started } = {}) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, ['-e', source],
+      { cwd: root, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env: { ...process.env, NODE_OPTIONS: '' } });
+    let timedOut = false, failure;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, childProbeTimeoutMs);
+    child.once('error', error => { failure = error; });
+    child.once('close', code => {
+      clearTimeout(timer);
+      resolve(failure ? { error: failure } : timedOut ? { error: Object.assign(new Error('capability probe timed out'), { code: 'ETIMEDOUT' }) }
+        : code === 0 ? {} : { error: Object.assign(new Error('capability probe failed'), { code: 'CHILD_FAILED' }) });
+    });
+    started?.(child);
+  });
+}
+async function probeFacilities(needs, childOptions) {
   const refused = {}, root = await realpath(await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'uf-')));
   try {
     if (needs.includes('a child process')) {
       try {
-        const child = probeSpawn(process.execPath, ['-e', ''], { cwd: root, stdio: 'ignore', timeout: childProbeTimeoutMs, env: { ...process.env, NODE_OPTIONS: '' } });
+        const child = await probeChild(root, childOptions);
         if (child.error) refused['a child process'] = child.error;
       } catch (error) { refused['a child process'] = error; }
     }
@@ -92,24 +105,102 @@ const nativeTest = (...args) => facilityTest(nativeNeeds, ...args);
 const socketTest = (...args) => facilityTest(['a Unix socket'], ...args);
 const processSocketTest = (...args) => facilityTest(['a child process', 'a Unix socket'], ...args);
 const modelSocketOptions = { skip: process.platform === 'win32' ? 'The pathname socket backend requires POSIX' : false, timeout: 30000 };
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-function delayClaim(settings) {
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+const clocks = new WeakMap();
+function controlledClock(t, timers = true) {
+  let clock = clocks.get(t);
+  if (!clock) {
+    let time = 0, ticking = false;
+    t.mock.method(performance, 'now', () => time);
+    clock = {
+      advance(ms) { time += ms; if (ticking) t.mock.timers.tick(ms); },
+      timers() { if (!ticking) { t.mock.timers.enable({ apis: ['setTimeout'] }); ticking = true; } },
+      get now() { return time; },
+    };
+    clocks.set(t, clock);
+  }
+  if (timers) clock.timers();
+  return clock;
+}
+// Only backoff turns advance automatically; each case controls the deadline itself.
+function retryClock(t) {
+  const clock = controlledClock(t), setTimer = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    const timer = setTimer(callback, delay, ...args);
+    if (delay <= 20) queueMicrotask(() => clock.advance(delay));
+    return timer;
+  });
+  return clock;
+}
+
+// Reach real contention, then spend the exact acquisition budget on the controlled clock.
+async function underContention(t, settings, budget, start = next => createUsageLock(next).acquire(budget)) {
+  const clock = controlledClock(t), reached = (() => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; })();
+  let settled = false, bound = false, closed = false;
+  const hooks = settings.testHooks;
+  const contender = { ...settings, testHooks: { ...hooks, lockStep: async (...args) => {
+    await hooks.lockStep?.(...args);
+    if (args[0] === 'bound') bound = true;
+    if (args[0] === 'contended') reached.resolve();
+    if (args[0] === 'closed') closed = true;
+  } } };
+  const observed = Promise.resolve(start(contender)).then(value => { settled = true; return { value }; }, error => { settled = true; return { error }; });
+  await Promise.race([reached.promise, observed.then(() => assert.fail('the operation did not reach contention'))]);
+  clock.advance(budget - 1); await nextTurn();
+  assert.equal(settled, false, 'contention cannot finish before its controlled budget');
+  clock.advance(1); await nextTurn();
+  assert.equal(settled, true, 'contention finishes at its controlled deadline');
+  const outcome = await observed;
+  // Expiry returns before an in-flight filesystem callback releases the claim.
+  while (bound && !closed) { await nextTurn(); clock.advance(0); }
+  if (outcome.error) throw outcome.error;
+  return outcome.value;
+}
+function delayClaim(settings, t) {
+  const clock = controlledClock(t, false);
   const previous = settings.testHooks.lockStep;
   let delayed = false;
   settings.testHooks.lockStep = async (...args) => {
     await previous?.(...args);
-    if (args[0] === 'claim' && !delayed) { delayed = true; await pause(1500); }
+    if (args[0] === 'claim' && !delayed) { delayed = true; clock.advance(1500); }
   };
   return () => assert.equal(delayed, true, 'the uncontended claim reached its delay');
 }
 
-facilityTest(['a child process'], 'delay: a capability probe waits for a slow child', { timeout: 30000 }, async t => {
-  const launch = childProcesses.spawnSync;
-  t.mock.method(childProcesses, 'spawnSync', (executable, _args, options) =>
-    launch(executable, ['-e', 'setTimeout(() => {}, 1500)'], options));
-  syncBuiltinESMExports();
-  try { assert.deepEqual(await probeFacilities(['a child process']), {}); }
-  finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+for (const outcome of ['finishes', 'times out']) facilityTest(['a child process'], `G6: a real slow capability-probe child ${outcome} under its controlled bound`, { timeout: 30000 }, async t => {
+  const clock = controlledClock(t), ready = Promise.withResolvers();
+  let child, settled = false, announced = false;
+  const running = probeFacilities(['a child process'], {
+    source: "process.send('ready');process.once('message',()=>process.exit(0));",
+    started: current => {
+      child = current;
+      current.once('message', () => { announced = true; ready.resolve(); });
+      current.once('error', error => ready.reject(error));
+      current.once('close', () => { if (!announced) ready.reject(new Error('child exited before its ready barrier')); });
+    },
+  });
+  running.then(() => { settled = true; });
+  try {
+    await ready.promise;
+    clock.advance(1500); await nextTurn();
+    assert.equal(settled, false, 'the probe waits for the real held child beyond the former short budget');
+    assert.equal(child.killed, false);
+    if (outcome === 'finishes') {
+      child.send('release');
+      assert.deepEqual(await running, {});
+      assert.equal(clock.now, 1500);
+    } else {
+      clock.advance(childProbeTimeoutMs - 1500 - 1); await nextTurn();
+      assert.equal(settled, false); assert.equal(child.killed, false, 'the diagnostic bound has not expired');
+      clock.advance(1);
+      assert.equal(child.killed, true, 'the diagnostic bound kills the actual held child');
+      assert.equal((await running)['a child process'].code, 'ETIMEDOUT');
+      assert.equal(clock.now, childProbeTimeoutMs);
+    }
+  } finally {
+    if (child?.exitCode === null && !child.killed) child.kill('SIGKILL');
+    await running;
+  }
 });
 
 for (const [label, need] of [['Q1', 'a child process'], ['Q2a', 'a Unix socket'], ['Q2b', 'an exclusive file lock']]) {
@@ -235,12 +326,21 @@ async function unexpectedConnect(t, code, delayed = false) {
   return fixture(async (settings, folders) => withSocketFiles(t, settings, async () => {
     const holder = await createUsageLock(settings).acquire(), fixed = join(folders.parent, '.usage-lock.d');
     const [name] = await readdir(fixed), before = await lstat(join(fixed, name), { bigint: true });
-    let attempts = 0;
-    settings.testHooks.lockConnect = async () => { attempts++; return code; };
-    const checkDelay = delayed ? delayClaim(settings) : () => {};
+    let attempts = 0, deadline, cleaned = false;
+    const clock = retryClock(t);
+    settings.testHooks.lockStep = async step => { if (step === 'closed') cleaned = true; };
+    settings.testHooks.lockConnect = async () => { if (++attempts === 2) clock.advance(deadline - clock.now); return code; };
+    const checkDelay = delayed ? delayClaim(settings, t) : () => {};
+    const contender = { ...settings, lockWaitMs: code === 'ETIMEDOUT' ? 10000 : 200 };
     try {
-      await assert.rejects(createUsageLock(settings).acquire(), lockError);
-      assert.equal(attempts, 1, 'an unknown failure must not be classified as a busy listener');
+      const started = performance.now(); deadline = started + contender.lockWaitMs;
+      await assert.rejects(createUsageLock(contender).acquire(), lockError);
+      while (!cleaned) { await nextTurn(); clock.advance(0); }
+      if (code === 'ETIMEDOUT') assert.equal(attempts, 1, 'a connect deadline is already spent');
+      else {
+        assert.ok(attempts > 1, 'an unrecognised connect result remains contention');
+        assert.equal(performance.now() - started, 200, 'contention ends at its controlled deadline');
+      }
       assert.equal((await lstat(join(fixed, name), { bigint: true })).ino, before.ino);
       await holder.verify();
     } finally { await holder(); }
@@ -248,16 +348,16 @@ async function unexpectedConnect(t, code, delayed = false) {
   }));
 }
 
-for (const code of ['EPERM', 'EIO', 'EACCES', 'UNKNOWN', 'ETIMEDOUT']) {
-  test('P9: an unexpected fixed-socket connect ' + code + ' refuses without another busy retry', modelSocketOptions,
+for (const code of ['EPERM', 'EIO', 'EACCES', 'UNKNOWN', 'EFABRICATED', 'ETIMEDOUT']) {
+  test('P9: a repeated fixed-socket connect ' + code + (code === 'ETIMEDOUT' ? ' refuses at once' : ' waits until the deadline'), modelSocketOptions,
     t => unexpectedConnect(t, code));
 }
-test('delay: P9 reaches the connect refusal after a slow claim', modelSocketOptions,
-  t => unexpectedConnect(t, 'EPERM', true));
+test('delay: P9 reaches the connect deadline after a slow claim', modelSocketOptions,
+  t => unexpectedConnect(t, 'ETIMEDOUT', true));
 
 async function retryBusyHolder(t, delayed = false) {
   return fixture(async (settings, folders) => withSocketFiles(t, settings, async () => {
-    const checkDelay = delayed ? delayClaim(settings) : () => {};
+    const checkDelay = delayed ? delayClaim(settings, t) : () => {};
     const holder = await createUsageLock(settings).acquire(), fixed = join(folders.parent, '.usage-lock.d');
     const [name] = await readdir(fixed), socket = join(fixed, name), before = await lstat(socket, { bigint: true });
     let connects = 0, acquired;
@@ -395,6 +495,7 @@ for (const [label, pass, unsafe] of [
 test('P18: a fixed folder replaced on every pass ends at the deadline as contention, leaving no claim', {
   skip: process.platform === 'win32' ? 'The pathname socket backend requires POSIX' : false, timeout: 2000,
 }, async t => fixture(async (settings, folders, root) => withSocketFiles(t, settings, async () => {
+  const clock = controlledClock(t, false);
   const fixed = join(folders.parent, '.usage-lock.d'), inspect = settings.testHooks.inspect;
   await mkdir(fixed, { recursive: true, mode: 0o700 });
   let observations = 0, closed;
@@ -405,38 +506,146 @@ test('P18: a fixed folder replaced on every pass ends at the deadline as content
     if (pathname === fixed && ++observations % 2 === 1) {
       const fresh = join(root, `fresh-${observations}`);
       await mkdir(fresh, { mode: 0o700 }); await rename(fresh, fixed);
+      if (observations >= 5) clock.advance(600);
     }
     return stat;
   };
   const started = performance.now();
   await assert.rejects(createUsageLock(settings).acquire(), lockError);
-  // Timers may fire a little early; load only lengthens the wait.
-  assert.ok(performance.now() - started >= 550, 'the replacement retries until the deadline');
+  assert.equal(performance.now() - started, 600, 'the replacement spends its exact controlled deadline');
   await done; // The timer refuses first; the claim's own cleanup ends after it.
   assert.ok(observations > 2, 'a safe replacement is observed again');
   assert.deepEqual(await readdir(folders.parent), ['.usage-lock.d']); assert.deepEqual(await readdir(fixed), []);
 }), { lockWaitMs: 600 }));
 
-test('P16: a macOS probe child open EPERM never proves exclusion or caches capability', async t => fixture(async (settings, folders) => {
-  const exits = [];
-  settings.testHooks = { platform: process.platform, lockPlatform: 'darwin', open: (pathname, _flags, ...args) => open(pathname, constants.O_RDWR | constants.O_CREAT, ...args) };
-  t.mock.method(childProcesses, 'spawn', (_executable, args) => {
-    const child = new EventEmitter(), result = { argv: ['node', args[2], args[3]] };
-    child.kill = () => true;
-    runInNewContext(args[1], { process: result, require: name => {
-      assert.equal(name, 'node:fs');
-      return { openSync: () => { throw permissionError(); }, closeSync: () => assert.fail('a refused open has no handle') };
-    } });
-    exits.push(result.exitCode); queueMicrotask(() => child.emit('close', result.exitCode));
-    return child;
+const macOSProbeOptions = { skip: process.platform !== 'darwin' ? 'The in-process exclusive-open probe requires macOS' : false };
+const isProbe = pathname => /[/\\]\.usage-probe-[0-9a-f-]{36}$/.test(pathname);
+
+test('L7: the real macOS probe proves two separate opens exclude in-process and removes its file', macOSProbeOptions, async () => {
+  await fixture(async (settings, folders) => {
+    const opens = [], refusals = [];
+    let probes = 0;
+    settings.testHooks.io = operation => { if (operation === 'probe') probes++; };
+    settings.testHooks.open = async (pathname, flags, ...args) => {
+      if (isProbe(pathname)) {
+        opens.push(pathname);
+        assert.ok(flags & (constants.O_EXLOCK ?? 0x20));
+        assert.ok(flags & constants.O_NONBLOCK);
+      }
+      try { return await open(pathname, flags, ...args); }
+      catch (error) { if (isProbe(pathname)) refusals.push(error.code); throw error; }
+    };
+    const release = await createUsageLock(settings).acquire();
+    try { await release.verify(); } finally { await release(); }
+    assert.equal(probes, 1);
+    assert.equal(opens.length, 2);
+    assert.equal(opens[0], opens[1]);
+    assert.equal(refusals.length, 1);
+    assert.ok(['EAGAIN', 'EWOULDBLOCK'].includes(refusals[0]));
+    assert.deepEqual(await readdir(folders.parent), ['.usage.lock']);
+  }, { testHooks: { platform: process.platform, lockPlatform: 'darwin' } });
+});
+
+test('L8: a succeeded macOS second probe open is closed before the first and leaves the lock unavailable', macOSProbeOptions, async () => {
+  await fixture(async (settings, folders) => {
+    const handles = [], closed = [];
+    settings.testHooks.open = async (pathname, flags, ...args) => {
+      if (!isProbe(pathname)) return open(pathname, flags, ...args);
+      const handle = await open(pathname, constants.O_RDWR | constants.O_CREAT, ...args);
+      const index = handles.push(handle), close = handle.close.bind(handle);
+      handle.close = async () => { await close(); closed.push(index); };
+      return handle;
+    };
+    const acquiring = createUsageLock(settings).acquire().then(async release => { await release(); return release; });
+    await assert.rejects(acquiring, lockError);
+    try {
+      assert.equal(handles.length, 2);
+      assert.deepEqual(closed, [2, 1]);
+      assert.ok(handles.every(handle => handle.fd === -1));
+      assert.deepEqual(await readdir(folders.parent), []);
+    } finally { for (const handle of handles) await handle.close(); }
+  }, { testHooks: { platform: process.platform, lockPlatform: 'darwin' } });
+});
+
+for (const code of ['EPERM', 'EIO', undefined]) {
+  test('P16: a macOS second probe open ' + (code ?? 'without a code') + ' never proves exclusion or caches capability', macOSProbeOptions, async () => {
+    await fixture(async (settings, folders) => {
+      let opens = 0, closed = 0;
+      settings.testHooks.open = async (pathname, flags, ...args) => {
+        if (!isProbe(pathname)) return open(pathname, flags, ...args);
+        if (++opens % 2 === 0) throw Object.assign(new Error('fabricated probe refusal'), { code });
+        const handle = await open(pathname, flags, ...args), close = handle.close.bind(handle);
+        handle.close = async () => { await close(); closed++; };
+        return handle;
+      };
+      const lock = createUsageLock(settings);
+      const acquire = () => lock.acquire().then(async release => { await release(); return release; });
+      await assert.rejects(acquire(), lockError); await assert.rejects(acquire(), lockError);
+      assert.equal(opens, 4); assert.equal(closed, 2);
+      assert.deepEqual(await readdir(folders.parent), []);
+    }, { testHooks: { platform: process.platform, lockPlatform: 'darwin' } });
   });
-  syncBuiltinESMExports();
-  try {
-    const lock = createUsageLock(settings);
-    await assert.rejects(lock.acquire(), lockError); await assert.rejects(lock.acquire(), lockError);
-    assert.deepEqual(exits, [2, 2]); assert.deepEqual(await readdir(folders.parent), []);
-  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
-}));
+}
+
+for (const code of ['EAGAIN', 'EWOULDBLOCK']) {
+  test('L10: only the second macOS open refusing with ' + code + ' proves exclusion', macOSProbeOptions, async () => {
+    await fixture(async (settings, folders) => {
+      let opens = 0;
+      settings.testHooks.open = async (pathname, flags, ...args) => {
+        if (isProbe(pathname) && ++opens === 2) throw Object.assign(new Error('fabricated busy open'), { code });
+        return open(pathname, flags, ...args);
+      };
+      await (await createUsageLock(settings).acquire())();
+      assert.equal(opens, 2);
+      assert.deepEqual(await readdir(folders.parent), ['.usage.lock']);
+    }, { testHooks: { platform: process.platform, lockPlatform: 'darwin' } });
+  });
+}
+
+for (const phase of ['before open', 'after open']) {
+  test('L11: EAGAIN from a macOS second probe identity check ' + phase + ' cannot prove exclusion', macOSProbeOptions, async () => {
+    await fixture(async (settings, folders) => {
+      let opens = 0, inspections = 0;
+      const handles = [];
+      settings.testHooks.inspect = async pathname => {
+        if (isProbe(pathname) && ++inspections === 3 && phase === 'before open') {
+          throw Object.assign(new Error('fabricated inspection refusal'), { code: 'EAGAIN' });
+        }
+        return lstat(pathname, { bigint: true });
+      };
+      settings.testHooks.open = async (pathname, flags, ...args) => {
+        if (!isProbe(pathname)) return open(pathname, flags, ...args);
+        const handle = await open(pathname, constants.O_RDWR | constants.O_CREAT, ...args);
+        handles.push(handle);
+        if (++opens === 2 && phase === 'after open') {
+          handle.stat = async () => { throw Object.assign(new Error('fabricated handle refusal'), { code: 'EAGAIN' }); };
+        }
+        return handle;
+      };
+      const acquiring = createUsageLock(settings).acquire().then(async release => { await release(); return release; });
+      await assert.rejects(acquiring, lockError);
+      assert.equal(opens, phase === 'before open' ? 1 : 2);
+      assert.ok(handles.every(handle => handle.fd === -1));
+      assert.deepEqual(await readdir(folders.parent), []);
+    }, { testHooks: { platform: process.platform, lockPlatform: 'darwin' } });
+  });
+}
+
+test('L9: the macOS probe works with child processes unavailable', macOSProbeOptions, async () => {
+  await fixture(async (settings, folders, root) => {
+    const executable = process.execPath, searchPath = process.env.PATH;
+    try {
+      process.env.PATH = '';
+      process.execPath = join(root, 'fabricated-missing-node');
+      const release = await createUsageLock(settings).acquire();
+      try { await release.verify(); } finally { await release(); }
+      assert.deepEqual(await readdir(folders.parent), ['.usage.lock']);
+    } finally {
+      process.execPath = executable;
+      if (searchPath === undefined) delete process.env.PATH; else process.env.PATH = searchPath;
+    }
+  }, { testHooks: { platform: process.platform, lockPlatform: 'darwin' } });
+});
 
 socketTest('K7: Node closes a renamed pathname listener without unlinking the fixed socket', {
   skip: process.platform === 'win32' ? 'Pathname Unix sockets require POSIX' : false,
@@ -587,14 +796,12 @@ storeTest('a lock manager refuses a replaced parent at the same path', async () 
   });
 });
 
-test('L6: the source spawns only the Node process for the macOS probe', async () => {
+test('L6: the source starts no process on any platform', async () => {
   const source = await readFile(new URL('../src/usage-log.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /python/i);
   assert.doesNotMatch(source, /\bprocess\.(?:on|once|addListener)\s*\(/);
-  assert.doesNotMatch(source, /execFile|execSync|spawnSync/);
-  assert.equal([...source.matchAll(/\bspawn\(/g)].length, 1);
-  assert.match(source, /spawn\(process\.execPath,\s*\['-e'/);
-  assert.match(source, /NODE_OPTIONS:\s*''/);
+  assert.doesNotMatch(source, /node:child_process|process\.execPath/);
+  assert.doesNotMatch(source, /\b(?:exec|execFile|execSync|spawn|spawnSync)\s*\(/);
 });
 
 socketTest('Linux release removes only its own socket and is idempotent', { skip: process.platform === 'win32' ? 'Pathname Unix sockets require POSIX' : false }, async () => {
@@ -721,43 +928,59 @@ test('lock opens refuse a symbolic link, a hard link or broad POSIX permissions'
   });
 });
 
-async function lateHandleClosure(delayed = false) {
+async function lateHandleClosure(delayed = false, t) {
+  const clock = controlledClock(t);
   await fixture(async settings => {
     settings.lockWaitMs = 100;
-    let unblock, onClosed, closed = false, opened;
+    let unblock, onClosed, onOpen, onClosing, allowClose, closed = false, opened;
     const held = new Promise(resolve => { unblock = resolve; });
+    const openedSignal = new Promise(resolve => { onOpen = resolve; });
+    const closingSignal = new Promise(resolve => { onClosing = resolve; });
+    const closeHeld = new Promise(resolve => { allowClose = resolve; });
     const closedSignal = new Promise(resolve => { onClosed = resolve; });
     settings.testHooks = { platform: process.platform, lockPlatform: 'win32', open: async (name, _flags, mode) => {
       const handle = await open(name, constants.O_RDWR | constants.O_CREAT, mode);
       const close = handle.close.bind(handle);
-      handle.close = async () => { if (delayed) await pause(1500); await close(); closed = true; onClosed(); };
-      opened = handle;
+      handle.close = async () => {
+        if (delayed) { onClosing(); await closeHeld; }
+        await close(); closed = true; onClosed();
+      };
+      opened = handle; onOpen();
       await held;
       return handle;
     } };
-    const started = performance.now();
+    const acquiring = createUsageLock(settings).acquire();
+    let settled = false;
+    const refused = assert.rejects(acquiring, lockError).then(() => { settled = true; });
     try {
-      await assert.rejects(createUsageLock(settings).acquire(), lockError);
-      assert.ok(performance.now() - started < 1500);
+      await Promise.race([openedSignal, refused.then(() => assert.fail('the acquisition did not reach its held open'))]);
+      clock.advance(99); await nextTurn();
+      assert.equal(settled, false, 'the open retains its full controlled budget');
+      clock.advance(1); await nextTurn();
+      assert.equal(settled, true, 'the held open returns at its controlled deadline');
+      await refused;
+      assert.equal(closed, false, 'expiry does not abort an open already in flight');
     } finally { unblock(); }
-    try {
-      await closedSignal;
-      assert.ok(opened);
-      assert.equal(closed, true);
-    } finally { await closedSignal; }
+    if (delayed) {
+      await Promise.race([closingSignal, closedSignal.then(() => assert.fail('the close was not held'))]);
+      assert.equal(closed, false);
+      clock.advance(1500); allowClose();
+    }
+    await closedSignal;
+    assert.ok(opened); assert.equal(closed, true);
   });
 }
 
-test('a held lock open times out and a late handle is closed', { timeout: 30000 }, () => lateHandleClosure());
-test('delay: an expired acquisition waits for a slow handle close', { timeout: 30000 }, () => lateHandleClosure(true));
+test('a held lock open times out and a late handle is closed', { timeout: 30000 }, t => lateHandleClosure(false, t));
+test('delay: an expired acquisition waits for a slow handle close', { timeout: 30000 }, t => lateHandleClosure(true, t));
 
-async function lockedPreparation(settings, folders, delayed = false) {
-  const checkDelay = delayed ? delayClaim(settings) : () => {};
+async function lockedPreparation(settings, folders, delayed = false, t) {
+  const checkDelay = delayed ? delayClaim(settings, t) : () => {};
   let prepared = 0;
   settings.prepare = async folder => {
     prepared++;
     assert.equal(folder, folders.parent);
-    await assert.rejects(createUsageLock(settings).acquire(400), lockError);
+    await assert.rejects(underContention(t, settings, 400), lockError);
     assert.equal((await readdir(folder)).some(name => name.startsWith('usage-')), false);
   };
   const lock = createUsageLock(settings);
@@ -770,13 +993,13 @@ async function lockedPreparation(settings, folders, delayed = false) {
 }
 
 storeTest('locked preparation publishes exactly the store marker and runs prepare once',
-  () => fixture((settings, folders) => lockedPreparation(settings, folders)));
+  t => fixture((settings, folders) => lockedPreparation(settings, folders, false, t)));
 test('lock protocol: delay: preparation succeeds after a slow holder claim', modelSocketOptions,
   t => fixture((settings, folders) => withSocketFiles(t, settings, () => {
     // A listener file is no socket: native Linux connects with ECONNREFUSED, a dead holder, and macOS with ENOTSOCK.
     // The model answers as the holder's live listener does, so the inner acquisition waits out its budget.
     settings.testHooks.lockConnect = async () => undefined;
-    return lockedPreparation(settings, folders, true);
+    return lockedPreparation(settings, folders, true, t);
   })));
 
 storeTest('prepare runs once for the same store across managers in one process', async () => {
@@ -879,6 +1102,176 @@ storeTest('marker writable open and write each have a fresh service check', asyn
 const posixSocket = { skip: process.platform === 'win32' ? 'Pathname Unix sockets require POSIX' : false };
 const fixedName = '.usage-lock.d', socketName = 's-1111111111111111';
 const defer = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
+
+for (const observation of ['released zero', 'persistent zero', 'multiple links', 'zero wrong kind', 'zero inode', 'zero owner', 'zero mode']) {
+  socketTest('Z3: contended socket observation ' + observation, { ...posixSocket, timeout: 30000 }, async t => fixture(async (settings, folders) => {
+    const holder = await createUsageLock(settings).acquire(), fixed = join(folders.parent, fixedName);
+    const [name] = await readdir(fixed), socket = join(fixed, name), original = await lstat(socket, { bigint: true });
+    let clock = 0, observations = 0, connects = 0, removed = 0, acquired;
+    t.mock.method(performance, 'now', () => clock);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const contender = { ...settings, testHooks: { ...settings.testHooks,
+      inspect: async pathname => {
+        const stat = await lstat(pathname, { bigint: true });
+        if (pathname === socket) {
+          observations++;
+          stat.nlink = observation === 'multiple links' ? 2n : 0n;
+          if (observation === 'released zero') await holder();
+          if (observation === 'persistent zero' && observations === 3) clock = settings.lockWaitMs;
+          // Bound an erroneous retry of unsafe metadata with the controlled clock too.
+          if (!['released zero', 'persistent zero'].includes(observation) && observations === 2) clock = settings.lockWaitMs;
+          if (observation === 'zero wrong kind') stat.isSocket = () => false;
+          if (observation === 'zero inode') stat.ino = 0n;
+          if (observation === 'zero owner') stat.uid += 1n;
+          if (observation === 'zero mode') stat.mode = (stat.mode & ~0o777n) | 0o620n;
+        }
+        return stat;
+      },
+      lockConnect: async () => { connects++; throw new Error('an unlinked or unsafe observation must not be connected'); },
+      io: (operation, pathname) => { if (operation === 'unlink' && pathname === socket) removed++; },
+    } };
+    try {
+      if (observation === 'released zero') {
+        acquired = await createUsageLock(contender).acquire();
+        await acquired.verify();
+        assert.equal(observations, 1);
+        await assert.rejects(lstat(socket), { code: 'ENOENT' });
+      } else {
+        await assert.rejects(createUsageLock(contender).acquire(), lockError);
+        assert.equal(observations, observation === 'persistent zero' ? 3 : 1);
+        assert.equal(clock, observation === 'persistent zero' ? settings.lockWaitMs : 0,
+          'only persistent contention spends the acquisition budget');
+        assert.equal((await lstat(socket, { bigint: true })).ino, original.ino);
+        assert.deepEqual(await readdir(fixed), [name]);
+        await holder.verify();
+      }
+      assert.equal(connects, 0);
+      assert.equal(removed, 0, 'a zero-link or unsafe observation never authorises recovery');
+    } finally { await acquired?.(); await holder(); }
+  }));
+}
+
+for (const phase of ['claim', 'verification']) {
+  socketTest('Z3: an owned socket with zero links refuses ' + phase, posixSocket, async () => fixture(async (settings, folders) => {
+    let release, socket, observed = false;
+    if (phase === 'verification') {
+      release = await createUsageLock(settings).acquire();
+      const fixed = join(folders.parent, fixedName), [name] = await readdir(fixed);
+      socket = join(fixed, name);
+    }
+    settings.testHooks.inspect = async pathname => {
+      const stat = await lstat(pathname, { bigint: true });
+      if (pathname === socket || phase === 'claim' && /\/\.ul-[0-9a-f]{16}\/s-[0-9a-f]{16}$/.test(pathname)) {
+        observed = true; stat.nlink = 0n;
+      }
+      return stat;
+    };
+    try {
+      const checking = phase === 'claim' ? createUsageLock(settings).acquire().then(result => { release = result; return result; }) : release.verify();
+      await assert.rejects(checking, lockError);
+    } finally { delete settings.testHooks.inspect; await release?.(); }
+    assert.equal(observed, true);
+  }));
+}
+
+test('Z3: a zero-link private leftover stays outside contention recovery', modelSocketOptions, async t => fixture(async (settings, folders) => {
+  const leftover = join(folders.parent, '.ul-1111111111111111'), socket = join(leftover, socketName);
+  await mkdir(leftover, { recursive: true, mode: 0o700 }); await writeFile(socket, '', { mode: 0o600 });
+  const old = new Date(Date.now() - 7200_000); await utimes(leftover, old, old);
+  let observed = false, removed = 0;
+  settings.testHooks.inspect = async pathname => {
+    const stat = await lstat(pathname, { bigint: true });
+    if (pathname === socket) {
+      observed = true; await filesystem.unlink(socket); await utimes(leftover, old, old); stat.nlink = 0n;
+    }
+    return stat;
+  };
+  settings.testHooks.io = (operation, pathname) => { if (operation === 'unlink' && pathname === socket) removed++; };
+  await withSocketFiles(t, settings, async () => {
+    const release = await createUsageLock(settings).acquire(); await release();
+  });
+  assert.equal(observed, true); assert.equal(removed, 0);
+  assert.equal((await lstat(leftover)).isDirectory(), true);
+  assert.deepEqual(await readdir(leftover), []);
+}));
+
+for (const code of ['ECONNRESET', 'EPIPE', 'EFABRICATED']) {
+  socketTest('Z2: a transient ' + code + ' waits for the holder and then acquires', posixSocket, async () => fixture(async (settings, folders) => {
+    settings.lockWaitMs = 500;
+    const holder = await createUsageLock(settings).acquire(), fixed = join(folders.parent, fixedName);
+    const [name] = await readdir(fixed), socket = join(fixed, name), before = await lstat(socket, { bigint: true });
+    const connect = settings.testHooks.lockConnect ?? acceptedSocketProbe;
+    let attempts = 0, release;
+    const contender = { ...settings, testHooks: { ...settings.testHooks, lockConnect: async pathname => {
+      attempts++;
+      await holder.verify();
+      assert.equal((await lstat(socket, { bigint: true })).ino, before.ino);
+      if (attempts === 1) return code;
+      const result = await connect(pathname);
+      await holder();
+      return result;
+    } } };
+    try {
+      release = await createUsageLock(contender).acquire();
+      assert.equal(attempts, 2, 'the second connect reaches the real live listener');
+      await release.verify();
+    } finally { await release?.(); await holder(); }
+    assert.deepEqual(await readdir(fixed), []);
+  }));
+}
+
+socketTest('Z2: a safe fixed replacement during contended contents is retried', posixSocket, async () => fixture(async (settings, folders) => {
+  settings.lockWaitMs = 500;
+  const holder = await createUsageLock(settings).acquire(), fixed = join(folders.parent, fixedName);
+  let contention = 0, replaced = false, successor, release;
+  const contender = { ...settings, testHooks: { ...settings.testHooks,
+    lockStep: async step => {
+      if (step === 'contended' && ++contention > 1) await successor();
+    },
+    inspect: async pathname => {
+      const stat = await lstat(pathname, { bigint: true });
+      if (pathname === fixed && contention === 1 && !replaced) {
+        replaced = true;
+        await holder();
+        successor = await createUsageLock(settings).acquire();
+        assert.notEqual((await lstat(fixed, { bigint: true })).ino, stat.ino);
+      }
+      return stat;
+    },
+  } };
+  try {
+    release = await createUsageLock(contender).acquire();
+    assert.equal(replaced, true); assert.equal(contention, 2);
+    await release.verify();
+  } finally { await release?.(); await successor?.(); await holder(); }
+  assert.deepEqual(await readdir(fixed), []);
+}));
+
+socketTest('Z2: stopLog persists after a row write and a transient ECONNRESET', posixSocket, async () => fixture(async settings => {
+  settings.lockWaitMs = 500;
+  const entered = defer(), held = defer(), connected = defer();
+  const connect = settings.testHooks.lockConnect ?? acceptedSocketProbe;
+  let attempts = 0, choosing, settling;
+  settings.testHooks.write = async (file, bytes, position, pathname) => {
+    if (/usage-[0-9a-f-]{36}\.jsonl$/.test(pathname)) { entered.resolve(); await held.promise; }
+    return (await file.write(bytes, 0, bytes.length, position)).bytesWritten;
+  };
+  settings.testHooks.lockConnect = async pathname => {
+    if (++attempts === 1) { connected.resolve(); return 'ECONNRESET'; }
+    return connect(pathname);
+  };
+  const log = await openUsageLog(settings), writer = log.session('client', 'unknown'), stopper = log.session('client', 'unknown');
+  try {
+    settling = writer.settle({ tool: 'inspect', outcome: 'ok', code: 'OK', durationMs: 1, resultBytes: 1 }, [], true);
+    await Promise.race([entered.promise, settling.then(() => assert.fail('the row did not reach its write'))]);
+    choosing = stopper.stopLog('yes');
+    await Promise.race([connected.promise, choosing.then(() => assert.fail('stop did not reach its contended connect'))]);
+  } finally { held.resolve(); await Promise.allSettled([settling, choosing]); }
+  assert.equal((await settling).kind, 'recorded');
+  assert.equal((await choosing).persisted, true);
+  assert.equal(JSON.parse(await readFile(join(settings.stateDirectory, 'usage-choice.json'), 'utf8')).choice, 'off');
+}));
+
 async function seedListener(parent, directory, dead = true) {
   await mkdir(parent, { recursive: true, mode: 0o700 });
   const initial = join(parent, 'fabricated-bind');
@@ -909,22 +1302,32 @@ function setClaimTimes(settings, directory, age, modifiedAge = age, socketAge = 
 
 socketTest('Z4: injected Linux fixtures wait for peer close before another live probe', {
   skip: process.platform !== 'darwin' ? 'The fixture acceptance barrier applies to injected Linux on macOS' : false,
-}, async () => {
+}, async t => {
+  const clock = controlledClock(t);
   await fixture(async (settings, folders) => {
-    const fixed = join(folders.parent, fixedName), peers = [], closed = defer();
-    const server = createServer(peer => peers.push(peer));
+    const fixed = join(folders.parent, fixedName), peers = [], closed = defer(), accepted = defer();
+    let cleaned = false;
+    const server = createServer(peer => { peers.push(peer); accepted.resolve(); });
     await mkdir(fixed, { recursive: true, mode: 0o700 });
     try {
       await new Promise((resolve, reject) => { server.once('error', reject); server.listen(join(fixed, socketName), resolve); });
       await chmod(join(fixed, socketName), 0o600);
       const before = await lstat(join(fixed, socketName), { bigint: true });
-      settings.testHooks.lockStep = async step => { if (step === 'closed') closed.resolve(); };
+      settings.testHooks.lockStep = async step => { if (step === 'closed') { cleaned = true; closed.resolve(); } };
       try {
-        await assert.rejects(createUsageLock(settings).acquire(500), lockError);
+        let settled = false;
+        const refused = assert.rejects(createUsageLock(settings).acquire(500), lockError).then(() => { settled = true; });
+        await Promise.race([accepted.promise, refused.then(() => assert.fail('the peer was not accepted'))]);
+        clock.advance(499); await nextTurn();
+        assert.equal(settled, false, 'the accepted peer retains the full controlled budget');
+        clock.advance(1); await nextTurn();
+        assert.equal(settled, true, 'the accepted peer returns at its controlled deadline');
+        await refused;
         assert.equal(peers.length, 1, 'one unacknowledged connection must not become a retry burst');
         assert.equal((await lstat(join(fixed, socketName), { bigint: true })).ino, before.ino);
       } finally {
         for (const peer of peers) peer.destroy();
+        while (!cleaned) { await nextTurn(); clock.advance(0); }
         await closed.promise;
       }
     } finally {
@@ -934,11 +1337,15 @@ socketTest('Z4: injected Linux fixtures wait for peer close before another live 
   });
 });
 
-socketTest('K3: a paused recoverer cannot unlink a successor socket or acquire beside it', posixSocket, async () => {
+socketTest('K3: a paused recoverer cannot unlink a successor socket or acquire beside it', posixSocket, async t => {
+  const clock = retryClock(t);
   await fixture(async (settings, folders) => {
     const fixed = join(folders.parent, fixedName), entered = defer(), resume = defer();
     await seedListener(folders.parent, fixed);
+    let contentions = 0, cleaned = false;
     const firstSettings = { ...settings, testHooks: { ...settings.testHooks, lockStep: async step => {
+      if (step === 'contended' && ++contentions === 2) clock.advance(500 - clock.now);
+      if (step === 'closed') cleaned = true;
       if (step === 'recover') { entered.resolve(); await resume.promise; }
     } } };
     const first = createUsageLock(firstSettings).acquire(500);
@@ -948,6 +1355,7 @@ socketTest('K3: a paused recoverer cannot unlink a successor socket or acquire b
     try {
       const [name] = await readdir(fixed), before = await lstat(join(fixed, name), { bigint: true });
       resume.resolve(); await refused;
+      while (!cleaned) { await nextTurn(); clock.advance(0); }
       await second.verify();
       assert.equal((await lstat(join(fixed, name), { bigint: true })).ino, before.ino);
       assert.deepEqual(await readdir(fixed), [name]);
@@ -955,17 +1363,23 @@ socketTest('K3: a paused recoverer cannot unlink a successor socket or acquire b
   });
 });
 
-async function liveHolderRefusal(settings, folders, result, delayed = false) {
+async function liveHolderRefusal(settings, folders, result, delayed = false, t) {
+  const clock = retryClock(t);
   const holder = await createUsageLock(settings).acquire();
   const fixed = join(folders.parent, fixedName), [name] = await readdir(fixed);
   const before = await lstat(join(fixed, name), { bigint: true });
-  let probes = 0;
+  let probes = 0, cleaned = false;
+  const deadline = clock.now + 80;
   const contender = { ...settings, testHooks: { ...settings.testHooks,
-    lockStep: async step => { if (result === 'real connection' && step === 'contended') probes++; },
-    ...(result === 'real connection' ? {} : { lockConnect: async () => { probes++; return result; } }) } };
-  const checkDelay = delayed ? delayClaim(contender) : () => {};
+    lockStep: async step => {
+      if (step === 'closed') cleaned = true;
+      if (result === 'real connection' && step === 'contended' && ++probes === 2) clock.advance(deadline - clock.now);
+    },
+    ...(result === 'real connection' ? {} : { lockConnect: async () => { if (++probes === 2) clock.advance(deadline - clock.now); return result; } }) } };
+  const checkDelay = delayed ? delayClaim(contender, t) : () => {};
   try {
-    await assert.rejects(createUsageLock(contender).acquire(['EACCES', 'EIO', 'ETIMEDOUT'].includes(result) ? 10000 : 80), lockError);
+    await assert.rejects(createUsageLock(contender).acquire(result === 'ETIMEDOUT' ? 10000 : 80), lockError);
+    while (!cleaned) { await nextTurn(); clock.advance(0); }
     assert.ok(probes > 0, 'the contention connect was reached');
     assert.deepEqual(await readdir(fixed), [name]);
     assert.equal((await lstat(join(fixed, name), { bigint: true })).ino, before.ino);
@@ -976,12 +1390,12 @@ async function liveHolderRefusal(settings, folders, result, delayed = false) {
 
 for (const result of ['real connection', undefined, 'ENOENT', 'EACCES', 'EIO', 'ETIMEDOUT']) {
   socketTest('K4: a live holder is untouched on connect result ' + (result ?? 'connected'), posixSocket,
-    () => fixture((settings, folders) => liveHolderRefusal(settings, folders, result)));
+    t => fixture((settings, folders) => liveHolderRefusal(settings, folders, result, false, t)));
 }
-test('lock protocol: delay: K4 reaches an unexpected connect refusal after a slow claim', modelSocketOptions,
-  t => fixture((settings, folders) => withSocketFiles(t, settings, () => liveHolderRefusal(settings, folders, 'EIO', true))));
+test('lock protocol: delay: K4 reaches the connect deadline after a slow claim', modelSocketOptions,
+  t => fixture((settings, folders) => withSocketFiles(t, settings, () => liveHolderRefusal(settings, folders, 'ETIMEDOUT', true, t))));
 
-async function unsafeFixedDirectory(settings, folders, root, kind, delayed = false) {
+async function unsafeFixedDirectory(settings, folders, root, kind, delayed = false, t) {
   const fixed = join(folders.parent, fixedName);
   await seedListener(folders.parent, fixed);
   const socket = join(fixed, socketName);
@@ -1004,15 +1418,19 @@ async function unsafeFixedDirectory(settings, folders, root, kind, delayed = fal
   const directoryBefore = await lstat(fixed, { bigint: true });
   const names = await readdir(fixed), snapshots = await Promise.all(names.map(name => lstat(join(fixed, name), { bigint: true })));
   const inspect = settings.testHooks.inspect;
-  let inspected = false;
+  let inspected = false, contentions = 0;
+  settings.testHooks.lockStep = async step => {
+    if (step === 'contended' && ++contentions > 1) throw new Error('an unsafe contended observation was retried');
+  };
   settings.testHooks.inspect = async pathname => {
     const stat = await (inspect ? inspect(pathname) : lstat(pathname, { bigint: true }));
     if (pathname === fixed) inspected = true;
     return stat;
   };
-  const checkDelay = delayed ? delayClaim(settings) : () => {};
+  const checkDelay = delayed ? delayClaim(settings, t) : () => {};
   await assert.rejects(createUsageLock(settings).acquire(), lockError);
   assert.equal(inspected, true, 'the fixed directory was inspected before refusal');
+  assert.equal(contentions, kind.includes('directory') ? 0 : 1, 'unsafe observations never retry contention');
   assert.equal(connects, 0, 'unsafe entries are refused before any connect');
   assert.deepEqual(await readdir(fixed), names);
   assert.equal((await lstat(fixed, { bigint: true })).ino, directoryBefore.ino);
@@ -1028,7 +1446,7 @@ for (const kind of ['link', 'file', 'hard link', 'two entries', 'socket mode', '
     () => fixture((settings, folders, root) => unsafeFixedDirectory(settings, folders, root, kind)));
 }
 test('lock protocol: delay: K5 inspects an unsafe directory after a slow claim', modelSocketOptions,
-  t => fixture((settings, folders, root) => withSocketFiles(t, settings, () => unsafeFixedDirectory(settings, folders, root, 'directory mode', true))));
+  t => fixture((settings, folders, root) => withSocketFiles(t, settings, () => unsafeFixedDirectory(settings, folders, root, 'directory mode', true, t))));
 
 test('K6: an overlong UTF-8 socket parent refuses before creating anything', posixSocket, async () => {
   await fixture(async (settings, _folders, root) => {
@@ -1232,8 +1650,8 @@ const childPrelude = `
     process.send({ kind }); return next;
   };
 `;
-function lockChild(t, settings, body, fixtureData = {}) {
-  const child = spawn(process.execPath, ['--input-type=module', '-e', childPrelude + body, JSON.stringify({ settings, fixtureData })],
+function lockChild(t, settings, body, fixtureData = {}, preload) {
+  const child = spawn(process.execPath, [...(preload ? ['-r', preload] : []), '--input-type=module', '-e', childPrelude + body, JSON.stringify({ settings, fixtureData })],
     { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, NODE_OPTIONS: '' } });
   let output = '', errors = '', waiting;
   const messages = [];
@@ -1263,6 +1681,51 @@ function lockChild(t, settings, body, fixtureData = {}) {
     },
   };
 }
+
+// Copy of the reported host refusal, not the client's code. It matches execPath only.
+const builtInNodePreload = String.raw`const path = require('path'); const cp = require('child_process'); const fs = require('fs');
+const self = new Set([path.resolve(process.execPath)]); try { self.add(fs.realpathSync.native(process.execPath)); } catch {}
+const refused = path.join(path.dirname(process.execPath), '.built-in-node-refused');
+const hit = (f, cwd) => typeof f === 'string' && /[\\/]/.test(f) && (self.has(path.resolve(cwd || process.cwd(), f)));
+const proto = cp.ChildProcess.prototype; const orig = proto.spawn;
+proto.spawn = function (o) {
+  if (!hit(o.file, o.cwd)) return orig.call(this, o);
+  process.stderr.write('[repro nodeHost] refused spawn of execPath\n');
+  this.prependListener('error', e => { if (e.path === refused) { e.code = 'ERR_MCP_NODE_HOST_NOT_NODE'; } });
+  return orig.call(this, { ...o, file: refused });
+};
+for (const n of ['spawnSync', 'execFileSync', 'execSync']) { const r = cp[n]; cp[n] = function (f, ...a) { if (!hit(f)) return r.call(this, f, ...a); const e = new Error('blocked'); e.code = 'ERR_MCP_NODE_HOST_NOT_NODE'; if (n === 'spawnSync') return { pid: 0, output: [null, '', ''], stdout: '', stderr: '', status: null, signal: null, error: e }; throw e; }; }
+require('module').syncBuiltinESMExports();`;
+
+nativeTest('L12: the real macOS probe succeeds in a child Node with the copied host-refusal preload', {
+  ...macOSProbeOptions, timeout: 30000,
+}, async t => {
+  await fixture(async (settings, folders, root) => {
+    const preload = join(root, 'fabricated-node-host.cjs');
+    await writeFile(preload, builtInNodePreload, { mode: 0o600 });
+    await lockChild(t, settings, `
+      const { spawn } = await import('node:child_process');
+      const refusal = await new Promise(resolve => {
+        const child = spawn(process.execPath, ['-e', '']);
+        child.once('error', resolve);
+        child.once('spawn', () => { child.kill(); assert.fail('the preload did not refuse self-spawn'); });
+      });
+      assert.equal(refusal.code, 'ERR_MCP_NODE_HOST_NOT_NODE');
+      let probes = 0, opens = 0;
+      settings.testHooks.io = (operation, pathname) => {
+        if (operation === 'probe') probes++;
+        if (operation === 'open' && /[/\\\\]\\.usage-probe-/.test(pathname)) opens++;
+      };
+      const release = await createUsageLock(settings).acquire();
+      try { await release.verify(); } finally { await release(); }
+      assert.equal(probes, 1); assert.equal(opens, 2);
+      assert.deepEqual(await readdir(folders.parent), ['.usage.lock']);
+      process.disconnect();
+    `, {}, preload).finished();
+    assert.deepEqual(await readdir(folders.parent), ['.usage.lock']);
+  }, { testHooks: { platform: process.platform, lockPlatform: 'darwin' } });
+});
+
 const holderBody = `
   const release = await createUsageLock(settings).acquire();
   assert.equal(await reportAndWait('held'), 'release');
@@ -1284,15 +1747,53 @@ const recoveryBody = `
   process.disconnect();
 `;
 const contentionBody = `
+  const { mock } = await import('node:test');
   const fixed = join(folders.parent, '.usage-lock.d'), [name] = await readdir(fixed);
   const before = await lstat(join(fixed, name), { bigint: true });
-  let contended = false;
-  settings.testHooks.lockStep = async step => { if (step === 'contended') contended = true; };
-  const lock = createUsageLock(settings), started = performance.now();
-  await assert.rejects(lock.acquire(100), error => error.code === 'USAGE_LOCK_UNAVAILABLE');
-  const elapsed = performance.now() - started;
-  assert.equal(contended, true, 'the contender reached the held directory');
-  assert.ok(elapsed >= 70 && elapsed < 1500, 'busy acquisition stays within its budget and scheduling margin: ' + elapsed);
+  let time = 0, onContention, onRetry, unblock, settled = false, bound = false, cleaned = false, contentions = 0, recoveries = 0;
+  const contended = new Promise(resolve => { onContention = resolve; });
+  const retryScheduled = new Promise(resolve => { onRetry = resolve; });
+  const held = new Promise(resolve => { unblock = resolve; });
+  mock.method(performance, 'now', () => time);
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const setTimer = globalThis.setTimeout;
+  mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    const timer = setTimer(callback, delay, ...args);
+    if (delay === 20) onRetry();
+    return timer;
+  });
+  settings.testHooks.lockStep = async step => {
+    if (step === 'contended' && ++contentions >= 2) { onContention(); await held; }
+    if (step === 'recover') recoveries++;
+    if (step === 'bound') bound = true;
+    if (step === 'closed') cleaned = true;
+  };
+  const lock = createUsageLock(settings), acquiring = lock.acquire(100);
+  const result = acquiring.then(async release => { settled = true; await release(); assert.fail('a held lock must exclude the contender'); }, error => { settled = true; return error; });
+  try {
+    await Promise.race([retryScheduled, result.then(() => {
+      assert.equal(recoveries, 0, 'a successful connection must not authorise recovery');
+      assert.fail('the real holder was not judged busy');
+    })]);
+    assert.equal(recoveries, 0, 'the first real connection leaves the holder alone');
+    assert.deepEqual(await readdir(fixed), [name]);
+    assert.equal((await lstat(join(fixed, name), { bigint: true })).ino, before.ino);
+    time = 20; mock.timers.tick(20);
+    await Promise.race([contended, result.then(() => assert.fail('the contender did not reach the held directory'))]);
+    assert.ok(contentions >= 2, 'the live holder caused a retry and a second contention');
+    assert.equal(recoveries, 0);
+    time = 99; mock.timers.tick(79); await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false, 'contention spends the full controlled acquisition budget');
+    time = 100; mock.timers.tick(1);
+    assert.equal((await result).code, 'USAGE_LOCK_UNAVAILABLE');
+  } finally {
+    const remaining = 100 - time; time = 100; mock.timers.tick(remaining);
+    unblock();
+    // The injected connector can finish after expiry and schedule a zero-delay retry.
+    while (bound && !cleaned) { await new Promise(resolve => setImmediate(resolve)); mock.timers.tick(0); }
+    mock.restoreAll(); mock.timers.reset();
+  }
+  delete settings.testHooks.lockStep;
   assert.deepEqual(await readdir(fixed), [name]);
   assert.equal((await lstat(join(fixed, name), { bigint: true })).ino, before.ino);
   assert.equal(await reportAndWait('busy'), 'retry');

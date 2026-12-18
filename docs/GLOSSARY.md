@@ -6,6 +6,8 @@ Words used in Sekundanten and its repository.
 
 **Actor.** The role assigned to a process using the own-work tools: `learner`, `observer` or `ai`; only `learner` may write. The separate developer route selects this with `--own-work-actor`, rather than a tool argument. File metadata uses a separate actor role, `teacher`, `learner` or `system`, for the write. This is distinct from the AI's understanding of who wrote the words; neither records independent confirmation that the learner chose to save. Find it in [docs/own-work.md](own-work.md).
 
+**AI request.** Words saved for help in the AI client, about one file and its observed revision/range or the whole study folder. Stored as a request file in `AI-uppdrag` / `AI requests`; its state is `open`, `done` or `dropped`. It copies no target and transfers nothing to another client. See [AI requests and memos](own-work.md#ai-requests-and-memos).
+
 **AppData.** Windows folders for application data, which Store-installed apps can redirect to separate copies. Sekundanten refuses to keep its state folder there; Windows support is still being tested. Find it in [docs/WORKSPACE.md](WORKSPACE.md).
 
 **Appropriation.** The process in which particular subject content becomes the learner's own: she comes to understand it so that she can use it, examine it and revise it. Its four sub-processes are making sense, connecting, using and articulating. The parent text names all four; part texts exist for [making sense](../methodology/processes/appropriation/making-sense.md) and [connecting](../methodology/processes/appropriation/connecting.md). Find it in [appropriation.md](../methodology/processes/appropriation/appropriation.md).
@@ -14,7 +16,7 @@ Words used in Sekundanten and its repository.
 
 **Binding.** The running server's check that the connected workspace still matches the folder and recorded structure it connected to. `unbound` means no connection, `bound` means the checks match, and `bound-degraded` reports a difference without repairing it. A verified inbox upgrade refreshes running connections automatically; other marker changes are reported as a degraded connection. Find it in [src/workspace.ts](../src/workspace.ts).
 
-**Box.** A read-only connection that follows the workspace chosen and remembered through the local connection. It exposes four read tools and provides no set-up, method delivery or saving. Find it at `--mode box` and the tools `describe_workspace_sek`, `workspace_tree_sek`, `file_read_sek` and its alias `workspace_file_sek` in [src/nova-surface.ts](../src/nova-surface.ts).
+**Box.** A connection to the box folder passed at start as `--box-workspace`. The separate `sekundanten-box-setup` entry prepares that folder before the routes start; neither route follows the local pointer. A direct box launch without the option retains the saved-pointer behaviour. Ordinary study files are read-only; box connections deliver methods, including Teori, and record delivery. The shell offers AI-request and memo saving, request dropping and the read-only service course; the AI-client route offers request done/drop. Both routes can read requests and memos. There is no runtime set-up or general study-file saving. Find it at `--mode box` in [src/nova-surface.ts](../src/nova-surface.ts) and [AI requests and memos](own-work.md#ai-requests-and-memos).
 
 **Build identity.** A hash identifying the build's package metadata, compiled code and other declared inputs. It is separate from the identity of the selected method declaration. Find it in [tools/build-id.mjs](../tools/build-id.mjs).
 
@@ -52,6 +54,8 @@ Words used in Sekundanten and its repository.
 
 **Gatekeeper.** The optional file-checking service for pupil data in material imports. It is not connected in this version, so otherwise valid imports are accepted with an `unscanned` marking and a fixed notice. Find it in [README.md](../README.md#data-and-privacy) and `personTexts.gateNotRunning` in [src/nova-surface.ts](../src/nova-surface.ts).
 
+**Hand-off.** The “Ta med till AI-klienten” / “Take to the AI client” control on a box-shell document or the exact current workspace scope. Its own button saves the unchanged request words with the fixed target. The person then opens an AI client connected to the same study folder. A save establishes no arrival there. See [the trial](TRIAL.md#ai-request-and-memo-trial).
+
 **Host.** The AI application that starts the MCP server and calls its tools, such as Claude Desktop. A host with the relevant capability can also ask the learner to confirm a proposed folder choice. Find it in [README.md](../README.md) and [docs/WORKSPACE.md](WORKSPACE.md).
 
 **Init.** Set-up operations for choosing or reconnecting a workspace and, separately, creating context documents or a course. The learner's explicit yes is given through a service-issued confirmation token for the proposed operation or, when the connected host declares elicitation support, through her answer to the host; a bare `confirm: true` never creates anything. Find it at `init_workspace_sek`, `init_context_sek` and `init_course` in [docs/WORKSPACE.md](WORKSPACE.md), [src/init-workspace.ts](../src/init-workspace.ts) and [src/init-course.ts](../src/init-course.ts).
@@ -74,9 +78,13 @@ Words used in Sekundanten and its repository.
 
 **Manifest.** For method delivery, the explicit declaration of source hashes, versions, roles, dependencies and delivery policy. Production declares and validates all 36 inventory files with `deliveryPolicy: all-declared`; twelve component declaration bodies are omitted from method replies. Their released public metadata retains bare status tokens; the release strip omits authored delivery observations and tool-reference metadata. Declared method dependencies form preparation bundles without component declaration bodies; exits are navigation. A source file’s existence does not authorise delivery. Find it in [method-manifest.json](../method-manifest.json). The separate `_system/ps-manifest.json` records installed method copies without changing their bytes; it does not enable delivery. Find it in [workspace metadata](WORKSPACE.md#method-copy-metadata).
 
+**Memo.** A short plain note in `Memon` / `Memos`, saved as exact UTF-8 `.txt` words with a private metadata sidecar in `_system/notes/memos`. It has no required title or authorship statement. See [AI requests and memos](own-work.md#ai-requests-and-memos).
+
 **Method text.** An authored text explaining the method's purposes and how the AI should work with the learner, with its own version independent of the software version. A source file's existence or delivery wording does not enable it: production delivery follows `method-manifest.json`. Find it under [methodology/](../methodology/) and in [method-manifest.json](../method-manifest.json).
 
 **Min riktning.** The workspace component containing “Mitt sammanhang” and “Mitt manifest” in the `min-riktning` folder. Its documents are created separately from workspace set-up. Find it in [context-declaration.json](../context-declaration.json) and at `init_context_sek`.
+
+**Next step.** The client-route `next_step_sek` read of open AI requests in the connected study folder, oldest first among those read. It retains complete words, target revision and coverage evidence, changes no state and starts no work by itself. See [the notes guide](own-work.md#ai-requests-and-memos).
 
 **O_EXLOCK.** The macOS exclusive-open file-lock flag used by the Node writer when its runtime check succeeds. On Windows, libuv’s `UV_FS_O_EXLOCK` requests a share-denying open through Node’s numeric flags; it is undocumented in Node. Sekundanten names that Windows-only constant and checks every held lock with a second exclusive open, which must fail with `EBUSY`. Find it in [src/node-lock.ts](../src/node-lock.ts) and [src/windows-node-lock.ts](../src/windows-node-lock.ts).
 
@@ -110,7 +118,7 @@ Words used in Sekundanten and its repository.
 
 **State folder.** The folder in which Sekundanten remembers the selected parent and workspace. `SEKUNDANTEN_STATE_DIR` can override the default, which is `$XDG_CONFIG_HOME/sekundanten` when set, otherwise `~/.config/sekundanten`, on macOS and Linux and `%USERPROFILE%\.local\state\sekundanten` on Windows, outside AppData. With no override, the old POSIX `~/.local/state/sekundanten` folder is ignored; nothing there is read or moved. Find it in [docs/WORKSPACE.md](WORKSPACE.md).
 
-**Teori.** The label of the methods component in the local shell describe response, listing all declared files, including component declarations, for NOVA to display. Reading a declaration supplies the method texts it names, with the texts they depend on, without declaration bodies. Its read operation uses `method_read_sek`; box does not expose it. Find it in [src/nova-surface.ts](../src/nova-surface.ts) and [src/server.ts](../src/server.ts).
+**Teori.** The label of the methods component in local shell and box describe responses, listing all declared files, including component declarations, for NOVA to display. Reading a declaration supplies the method texts it names, with the texts they depend on, without declaration bodies. Its read operation uses `method_read_sek`; successful deliveries are recorded in the study or selected course delivery log. Find it in [src/nova-surface.ts](../src/nova-surface.ts) and [src/server.ts](../src/server.ts).
 
 **Tool.** A named operation the server offers to an AI client through MCP, such as discovering method support or reading a workspace file. Find examples at `support_discover` in [src/server.ts](../src/server.ts) and `file_read_sek` in [src/nova-surface.ts](../src/nova-surface.ts).
 

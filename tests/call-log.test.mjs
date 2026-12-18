@@ -216,7 +216,7 @@ test('production tool declarations match the closed log tool list', { timeout: t
   assert.ok(names.includes('usage_export_sek'));
   assert.ok(names.includes('usage_log_status_sek'));
   assert.deepEqual(names.filter(name => !loggedTools.includes(name)), []);
-  assert.deepEqual(loggedTools.filter(name => !names.includes(name)).sort(), ['content_read', 'describe_workspace_sek', 'own_work_result_read', 'unknown_tool', 'usage_log_choice_sek', 'usage_logging_stop_sek', 'usage_notice_acknowledge_sek']);
+  assert.deepEqual(loggedTools.filter(name => !names.includes(name)).sort(), ['ai_request_add_sek', 'ai_request_add_workspace_sek', 'content_read', 'describe_workspace_sek', 'own_work_result_read', 'service_course_read_sek', 'unknown_tool', 'usage_log_choice_sek', 'usage_logging_stop_sek', 'usage_notice_acknowledge_sek']);
   for (const name of names) await f.sdk.callTool({ name, arguments: {} });
   await waitForCallRows(f.root, names.length + 1);
   await f.server.close();

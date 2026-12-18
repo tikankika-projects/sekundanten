@@ -10,10 +10,18 @@ import test from 'node:test';
 import { createUsageLock, createUsageRows, familyTexts, openUsageLog, resolveUsageFolders, usageChoiceTool } from '../src/usage-log.ts';
 
 const storeNeeds = process.platform === 'win32' ? ['an exclusive file lock'] : ['a Unix socket'];
-const facilities = await probeFacilities(storeNeeds);
+const symlinkNeeds = process.platform === 'win32' ? ['a file symlink'] : [];
+const facilities = await probeFacilities([...storeNeeds, ...symlinkNeeds]);
+const fileSymlinkSkip = facilities['a file symlink'] ? 'Windows refused symbolic links; Developer Mode or the symlink privilege is required' : false;
 async function probeFacilities(needs) {
   const refused = {}, root = await realpath(await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'uf-')));
   try {
+    if (needs.includes('a file symlink')) {
+      const target = join(root, 'target');
+      await writeFile(target, 'fabricated probe', { mode: 0o600 });
+      try { await symlink(target, join(root, 'link'), 'file'); }
+      catch (error) { if (error.code !== 'EPERM') throw error; refused['a file symlink'] = error; }
+    }
     if (needs.includes('a Unix socket')) {
       const server = probeServer(peer => peer.destroy()); let peer;
       try {
@@ -68,13 +76,53 @@ const facts = { tool: 'inspect', outcome: 'ok', code: 'OK', durationMs: 2, resul
 const segmentName = name => /^usage-[0-9a-f-]{36}\.jsonl$/.test(basename(name));
 const pending = name => basename(name).startsWith('.usage-pending-');
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-function delayClaim(settings, which = 1) {
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+const clocks = new WeakMap();
+function controlledClock(t, timers = true) {
+  let clock = clocks.get(t);
+  if (!clock) {
+    let time = 0, ticking = false;
+    t.mock.method(performance, 'now', () => time);
+    clock = {
+      advance(ms) { time += ms; if (ticking) t.mock.timers.tick(ms); },
+      timers() { if (!ticking) { t.mock.timers.enable({ apis: ['setTimeout'] }); ticking = true; } },
+      get now() { return time; },
+    };
+    clocks.set(t, clock);
+  }
+  if (timers) clock.timers();
+  return clock;
+}
+// Reach real contention, then spend the exact acquisition budget on the controlled clock.
+async function underContention(t, settings, budget, start = next => createUsageLock(next).acquire(budget)) {
+  const clock = controlledClock(t), reached = (() => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; })();
+  let settled = false, bound = false, closed = false;
+  const hooks = settings.testHooks;
+  const contender = { ...settings, testHooks: { ...hooks, lockStep: async (...args) => {
+    await hooks.lockStep?.(...args);
+    if (args[0] === 'bound') bound = true;
+    if (args[0] === 'contended') reached.resolve();
+    if (args[0] === 'closed') closed = true;
+  } } };
+  const observed = Promise.resolve(start(contender)).then(value => { settled = true; return { value }; }, error => { settled = true; return { error }; });
+  await Promise.race([reached.promise, observed.then(() => assert.fail('the operation did not reach contention'))]);
+  clock.advance(budget - 1); await nextTurn();
+  assert.equal(settled, false, 'contention cannot finish before its controlled budget');
+  clock.advance(1); await nextTurn();
+  assert.equal(settled, true, 'contention finishes at its controlled deadline');
+  const outcome = await observed;
+  // Expiry returns before an in-flight filesystem callback releases the claim.
+  while (bound && !closed) { await nextTurn(); clock.advance(0); }
+  if (outcome.error) throw outcome.error;
+  return outcome.value;
+}
+function delayClaim(settings, which = 1, t) {
+  const clock = controlledClock(t, false);
   const previous = settings.testHooks.lockStep;
   let claims = 0, delayed = false;
   settings.testHooks.lockStep = async (...args) => {
     await previous?.(...args);
-    if (args[0] === 'claim' && ++claims === which) { delayed = true; await pause(1500); }
+    if (args[0] === 'claim' && ++claims === which) { delayed = true; clock.advance(1500); }
   };
   return () => assert.equal(delayed, true, 'the uncontended claim reached its delay');
 }
@@ -158,9 +206,9 @@ test('N5: no reminder, marker or rows when disabled, workspace unready or off by
   await assert.rejects(lstat(folders.parent), { code: 'ENOENT' });
 }));
 
-async function reminderBlocks(delayedClaim = 0) {
+async function reminderBlocks(delayedClaim = 0, t) {
   return fixture(async ({ settings, root, reminder }) => {
-    const checkDelay = delayedClaim ? delayClaim(settings, delayedClaim) : () => {};
+    const checkDelay = delayedClaim ? delayClaim(settings, delayedClaim, t) : () => {};
     await reminder(-7 * day); const reply = await (await openUsageLog(settings)).session('client', 'fabricated-client').settle(facts, [], true);
     assert.ok(reply.blocks.includes(settings.texts.reminder));
     for (const words of reply.blocks) for (const text of Object.values(words)) {
@@ -170,14 +218,14 @@ async function reminderBlocks(delayedClaim = 0) {
   });
 }
 
-storeTest('N6: reminder blocks contain no path or filename', () => reminderBlocks());
-storeTest('delay: N6 reminder survives a slow source claim', { timeout: 30000 }, () => reminderBlocks(1));
-storeTest('delay: N6 reminder survives a slow reminder claim', { timeout: 30000 }, () => reminderBlocks(2));
+storeTest('N6: reminder blocks contain no path or filename', t => reminderBlocks(0, t));
+storeTest('delay: N6 reminder survives a slow source claim', { timeout: 30000 }, t => reminderBlocks(1, t));
+storeTest('delay: N6 reminder survives a slow reminder claim', { timeout: 30000 }, t => reminderBlocks(2, t));
 
-async function heldMarkerPublication(delayed = false) {
+async function heldMarkerPublication(delayed = false, t) {
   return fixture(async ({ settings, marker, reminder }) => {
     settings.testHooks.reminderLockWaitMs = 10000;
-    const checkDelay = delayed ? delayClaim(settings, 2) : () => {};
+    const checkDelay = delayed ? delayClaim(settings, 2, t) : () => {};
     await reminder(-7 * day); const entered = deferred(), held = deferred(); let done = false;
     settings.testHooks.sync = async (file, pathname) => { if (pending(pathname)) { entered.resolve(); await held.promise; } await file.sync(); };
     const settling = (await openUsageLog(settings)).session('client', 'fabricated-client').settle(facts, [], true);
@@ -185,7 +233,7 @@ async function heldMarkerPublication(delayed = false) {
     await Promise.race([entered.promise, settling.then(() => assert.fail('did not reach reminder sync'))]);
     try {
       assert.equal(done, false); assert.notEqual(JSON.parse(await readFile(marker, 'utf8')).at, new Date(settings.now()).toISOString());
-      await assert.rejects(async () => { const release = await createUsageLock(settings).acquire(1000); await release(); });
+      await assert.rejects(underContention(t, settings, 1000));
     }
     finally { held.resolve(); }
     assert.deepEqual((await settling).blocks, [settings.texts.start, settings.texts.reminder]);
@@ -195,9 +243,9 @@ async function heldMarkerPublication(delayed = false) {
 }
 
 storeTest('A11: marker publication completes its sync before the reminder is attached',
-  () => heldMarkerPublication());
+  t => heldMarkerPublication(false, t));
 storeTest('delay: marker publication survives a slow reminder claim', { timeout: 30000 },
-  () => heldMarkerPublication(true));
+  t => heldMarkerPublication(true, t));
 
 for (const operation of ['write', 'sync', 'rename']) storeTest(`A11: failed reminder ${operation} keeps the recorded reply and gate`, async () => fixture(async ({ settings, marker, reminder }) => {
   settings.testHooks.reminderLockWaitMs = 10000;
@@ -224,7 +272,7 @@ storeTest('A2c: reminder writes require fresh service checks under the parent lo
   assert.equal(writes, 3);
 }));
 
-for (const kind of ['malformed', 'symlink', 'hard link', 'oversized']) storeTest(`a ${kind} reminder marker suppresses only the reminder`, async () => fixture(async ({ settings, root, marker, seed }) => {
+for (const kind of ['malformed', 'symlink', 'hard link', 'oversized']) storeTest(`a ${kind} reminder marker suppresses only the reminder`, { skip: kind === 'symlink' && fileSymlinkSkip }, async () => fixture(async ({ settings, root, marker, seed }) => {
   const foreign = join(root, 'foreign-marker'); await writeFile(foreign, '{"at":"2020-01-01T00:00:00.000Z"}', { mode: 0o600 });
   if (kind === 'symlink' || kind === 'hard link') {
     await seed('unrecognised', 'fabricated'); if (kind === 'symlink') await symlink(foreign, marker); else await link(foreign, marker);
@@ -245,7 +293,7 @@ storeTest('two log instances attach only one simultaneously due reminder', async
 // The peer is released on A's completed reply or on A's reminder contention, so a retry cannot deadlock.
 storeTest('two instances retain one due reminder across a safe lock replacement', {
   skip: process.platform === 'win32' ? 'The pathname socket backend requires POSIX' : false, timeout: 2000,
-}, async () => fixture(async ({ settings, folders, marker, reminder }) => {
+}, async t => fixture(async ({ settings, folders, marker, reminder }) => {
   await reminder(-7 * day);
   const fixed = join(folders.parent, '.usage-lock.d');
   const peerBound = deferred(), allowPeer = deferred(), peerWriting = deferred(), finishPeer = deferred();
@@ -269,7 +317,7 @@ storeTest('two instances retain one due reminder across a safe lock replacement'
     if (pathname === fixed && reminderBound && !captured) {
       captured = true;
       assert.deepEqual(await readdir(fixed), []);
-      allowPeer.resolve(); await peerWriting.promise;
+      allowPeer.resolve(); await Promise.race([peerWriting.promise, bWork.then(() => assert.fail('B did not reach its write'))]);
       assert.notEqual((await lstat(fixed, { bigint: true })).ino, stat.ino);
     }
     return stat;
@@ -329,20 +377,20 @@ test('removeAll on an absent store creates nothing', async () => fixture(async (
   await (await openUsageLog(settings)).removeAll(); assert.deepEqual(await readdir(root), []);
 }));
 
-async function contendedRemoval(delayed = false) {
+async function contendedRemoval(delayed = false, t) {
   return fixture(async ({ settings, seed }) => {
-    const checkDelay = delayed ? delayClaim(settings) : () => {};
+    const checkDelay = delayed ? delayClaim(settings, 1, t) : () => {};
     settings.lockWaitMs = 10000; const source = await seed(`usage-${randomUUID()}.jsonl`, 'fabricated');
     const release = await createUsageLock(settings).acquire();
     settings.lockWaitMs = 1000;
-    try { await assert.rejects((await openUsageLog(settings)).removeAll()); assert.equal(await readFile(source, 'utf8'), 'fabricated'); }
+    try { await assert.rejects(underContention(t, settings, 1000, next => openUsageLog(next).then(log => log.removeAll()))); assert.equal(await readFile(source, 'utf8'), 'fabricated'); }
     finally { await release(); }
     checkDelay();
   });
 }
 
-storeTest('removeAll honours the same parent lock without taking over a held owner', () => contendedRemoval());
-storeTest('delay: removeAll contention survives a slow holder claim', { timeout: 30000 }, () => contendedRemoval(true));
+storeTest('removeAll honours the same parent lock without taking over a held owner', t => contendedRemoval(false, t));
+storeTest('delay: removeAll contention survives a slow holder claim', { timeout: 30000 }, t => contendedRemoval(true, t));
 
 storeTest('A2c: removeAll calls the service check freshly before every unlink', async () => fixture(async ({ settings, seed }) => {
   const a = await seed(`usage-${randomUUID()}.jsonl`, 'fabricated'), b = await seed('usage-export.jsonl', 'fabricated');
@@ -359,7 +407,7 @@ storeTest('removeAll preserves a file replaced after its snapshot', async () => 
   await assert.rejects((await openUsageLog(settings)).removeAll()); assert.ok(changed); assert.equal(await readFile(source, 'utf8'), 'fabricated changed');
 }));
 
-storeTest('removeAll refuses a redirected UUID child without following it', async () => fixture(async ({ settings, root, folders, seed }) => {
+storeTest('removeAll refuses a redirected UUID child without following it', { skip: fileSymlinkSkip }, async () => fixture(async ({ settings, root, folders, seed }) => {
   await seed('unrecognised', 'fabricated'); const foreign = join(root, 'foreign'); await mkdir(foreign, { mode: 0o700 });
   const source = join(foreign, `usage-${randomUUID()}.jsonl`); await writeFile(source, 'fabricated', { mode: 0o600 });
   await symlink(foreign, join(folders.parent, 'abcdefab-cdef-4abc-8def-abcdefabcdef'));
@@ -784,7 +832,7 @@ storeTest('the reminder rechecks service permission after the row sync', async (
 }));
 
 for (const kind of ['symlink', 'hard link', 'mode']) storeTest(`removeAll refuses an unsafe ${kind} entry without changing it`, {
-  skip: process.platform === 'win32' && kind === 'mode' ? 'POSIX mode bits do not apply on Windows' : false,
+  skip: process.platform === 'win32' && kind === 'mode' ? 'POSIX mode bits do not apply on Windows' : kind === 'symlink' && fileSymlinkSkip,
 }, async () => fixture(async ({ settings, root, folders, seed }) => {
   const foreign = join(root, 'foreign'); await writeFile(foreign, 'fabricated foreign', { mode: 0o600 });
   await seed('unrecognised', 'fabricated'); const target = join(folders.parent, 'usage-export.jsonl');
@@ -941,13 +989,27 @@ storeTest('a clock moved outside the row date format cannot publish an invalid r
 }));
 
 for (const phase of ['lock acquisition', 'marker sync']) for (const cancellation of ['shutdown', 'off choice']) {
-  storeTest(`A11: ${cancellation} during reminder ${phase} preserves the acknowledged recorded reply`, async () => fixture(async ({ settings, folders, marker, reminder }) => {
-    settings.testHooks.reminderLockWaitMs = 10000;
+  storeTest(`A11: ${cancellation} during reminder ${phase} preserves the acknowledged recorded reply`, async t => fixture(async ({ settings, folders, marker, reminder }) => {
+    const clock = controlledClock(t);
+    settings.testHooks.reminderLockWaitMs = cancellation === 'off choice' && phase === 'lock acquisition' ? 10000 : 50;
     await reminder(-7 * day); const previousMarker = await readFile(marker);
     const entered = deferred(), held = deferred(); let acquisitions = 0;
-    settings.testHooks.lockStep = async step => {
+    const choiceContended = deferred(), allowChoice = deferred(), markerReleased = deferred();
+    let markerNode, choiceCanRetry = false;
+    const setTimer = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+      const timer = setTimer(callback, delay, ...args);
+      if (choiceCanRetry && delay <= 20) queueMicrotask(() => clock.advance(delay));
+      return timer;
+    });
+    settings.testHooks.lockStep = async (step, pathname) => {
       if (step === 'claim' && ++acquisitions === 2 && phase === 'lock acquisition') {
         entered.resolve(); await held.promise;
+      }
+      if (step === 'bound' && acquisitions === 2) markerNode = basename(pathname);
+      if (step === 'closed' && basename(pathname) === markerNode) markerReleased.resolve();
+      if (step === 'contended' && acquisitions === 3 && phase === 'marker sync') {
+        choiceContended.resolve(); await allowChoice.promise;
       }
     };
     settings.testHooks.sync = async (file, pathname) => {
@@ -962,17 +1024,35 @@ for (const phase of ['lock acquisition', 'marker sync']) for (const cancellation
     assert.equal(saved.flatMap(bytes => bytes.toString('utf8').trim().split('\n').map(JSON.parse)).length, 2);
     let choosing;
     try {
-      if (cancellation === 'shutdown') await log.shutdown(phase === 'lock acquisition' ? 0 : 100);
+      if (cancellation === 'shutdown') {
+        const stopping = log.shutdown(phase === 'lock acquisition' ? 0 : 100);
+        if (phase === 'marker sync') clock.advance(100);
+        await stopping;
+      }
       else {
         settings.permission = async () => { throw new Error('fabricated independent admission refusal'); };
         assert.equal((await other.admit(true)).kind, 'stop'); delete settings.permission;
         choosing = other.continueWithoutLog('yes');
+        if (phase === 'lock acquisition') {
+          assert.equal((await choosing).persisted, true);
+          assert.equal(clock.now, 0, 'the controlled clock has not advanced at all');
+          assert.ok(clock.now < settings.testHooks.reminderLockWaitMs, 'the reminder budget is demonstrably unexpired when no returns');
+        } else await Promise.race([choiceContended.promise, choosing.then(() => assert.fail('the off choice did not contend with the held marker'))]);
       }
-      assert.deepEqual(await Promise.race([settling, new Promise(resolve => setTimeout(() => resolve('still waiting for reminder'), 300))]),
-        { kind: 'recorded', blocks: [settings.texts.start] });
+      let returned = false; settling.then(() => { returned = true; });
+      await nextTurn(); assert.equal(returned, true, 'cancellation returns the acknowledged call without its held reminder');
+      assert.deepEqual(await settling, { kind: 'recorded', blocks: [settings.texts.start] });
       if (cancellation === 'shutdown') assert.equal(log.state, 'usable');
       const admission = await session.admit(true); assert.equal(admission.kind, 'run'); assert.equal(admission.logging, false);
-    } finally { held.resolve(); await settling; if (choosing) await choosing; await log.status(); }
+    } finally {
+      held.resolve(); await settling;
+      if (choosing && phase === 'marker sync') {
+        await markerReleased.promise;
+        choiceCanRetry = true; allowChoice.resolve();
+      }
+      if (choosing) await choosing;
+      await log.status();
+    }
     assert.deepEqual(await readFile(marker), previousMarker);
     if (cancellation === 'shutdown') assert.equal(log.state, 'usable', 'late reminder completion must not create a stop');
     for (let i = 0; i < names.length; i++) assert.deepEqual(await readFile(join(folders.parent, names[i])), saved[i]);
@@ -1014,19 +1094,22 @@ for (const cancellation of ['shutdown', 'off choice']) storeTest(`A11: late ${ca
   assert.deepEqual(JSON.parse(await readFile(marker, 'utf8')), { at: new Date(settings.now()).toISOString() });
 }));
 
-function holdReminderLock(settings, delayed = false) {
-  let attempts = 0, blockedAt, holding, ready = false;
+function holdReminderLock(settings, delayed = false, t) {
+  let attempts = 0, blockedAt, holding, ready = false, cleaned = false;
+  const contended = deferred();
   const otherSettings = { ...settings, testHooks: { platform: process.platform, lockPlatform: process.platform === 'win32' ? 'win32' : 'linux' } };
-  const checkDelay = delayed ? delayClaim(otherSettings) : () => {};
+  const checkDelay = delayed ? delayClaim(otherSettings, 1, t) : () => {};
   const other = createUsageLock(otherSettings);
   settings.testHooks.lockStep = async step => {
     if (step === 'claim' && ++attempts === 2) blockedAt = performance.now();
+    if (step === 'contended' && attempts === 2) contended.resolve();
+    if (step === 'closed' && attempts === 2) cleaned = true;
     // Prepare the holder after the source releases, before the reminder deadline starts.
     if (step === 'closed' && attempts === 1) {
       holding = other.acquire(); await holding; ready = true;
     }
   };
-  return { checkDelay, get ready() { return ready; }, get attempts() { return attempts; }, get blockedAt() { return blockedAt; },
+  return { checkDelay, contended: contended.promise, get cleaned() { return cleaned; }, get ready() { return ready; }, get attempts() { return attempts; }, get blockedAt() { return blockedAt; },
     async release() { if (holding) { await (await holding)(); holding = undefined; } } };
 }
 
@@ -1061,18 +1144,31 @@ storeTest('Y1: a marker that is not due makes no reminder lock attempt', async (
   assert.equal(log.state, 'usable');
 }));
 
-async function reminderContention(delayed = false) {
+async function expireReminder(t, held, settling) {
+  const clock = controlledClock(t); let returned = false;
+  settling.then(() => { returned = true; });
+  await Promise.race([held.contended, settling.then(() => assert.fail('the reminder did not reach contention'))]);
+  clock.advance(49); await nextTurn();
+  assert.equal(returned, false, 'the 50 ms reminder budget has not expired');
+  clock.advance(1); await nextTurn();
+  assert.equal(returned, true, 'the reminder returns at its exact controlled deadline');
+  const reply = await settling;
+  while (!held.cleaned) { await nextTurn(); clock.advance(0); }
+  return reply;
+}
+async function reminderContention(delayed = false, t) {
+  controlledClock(t);
   return fixture(async ({ settings, marker, reminder }) => {
     settings.testHooks.reminderLockWaitMs = 50;
     await reminder(-7 * day); const previous = await readFile(marker);
-    const held = holdReminderLock(settings, delayed), log = await openUsageLog(settings);
+    const held = holdReminderLock(settings, delayed, t), log = await openUsageLog(settings);
     try {
-      const reply = await log.session('client', 'fabricated-client').settle(facts, [], true);
+      const reply = await expireReminder(t, held, log.session('client', 'fabricated-client').settle(facts, [], true));
       assert.equal(held.attempts, 2, 'the reminder reached its acquisition attempt');
       assert.equal(held.ready, true, 'the holder setup finished before the reminder budget');
       const elapsed = performance.now() - held.blockedAt;
       assert.deepEqual(reply, { kind: 'recorded', blocks: [settings.texts.start] });
-      assert.ok(elapsed < 900, '50 ms lock budget with 850 ms scheduling margin: ' + elapsed);
+      assert.equal(elapsed, 50, 'the reminder spends its exact controlled acquisition budget');
       assert.deepEqual(await readFile(marker), previous);
       assert.equal(log.state, 'usable');
     } finally { await held.release(); }
@@ -1081,18 +1177,19 @@ async function reminderContention(delayed = false) {
 }
 
 storeTest('Y1: reminder contention returns the recorded reply after a 50 ms acquisition budget',
-  () => reminderContention());
+  t => reminderContention(false, t));
 storeTest('delay: reminder contention starts after a slow holder claim', { timeout: 30000 },
-  () => reminderContention(true));
+  t => reminderContention(true, t));
 
-async function reminderBackoffRetry(delayed = false) {
+async function reminderBackoffRetry(delayed = false, t) {
+  controlledClock(t);
   return fixture(async ({ settings, marker, reminder, advance }) => {
     settings.testHooks.reminderLockWaitMs = 50;
     await reminder(-7 * day); const previous = await readFile(marker);
-    const held = holdReminderLock(settings), log = await openUsageLog(settings);
+    const held = holdReminderLock(settings, false, t), log = await openUsageLog(settings);
     const session = log.session('client', 'fabricated-client');
     try {
-      assert.deepEqual((await session.settle(facts, [], true)).blocks, [settings.texts.start]);
+      assert.deepEqual((await expireReminder(t, held, session.settle(facts, [], true))).blocks, [settings.texts.start]);
       assert.equal(held.attempts, 2, 'the skipped reminder reached its acquisition attempt');
     } finally { await held.release(); }
     settings.testHooks.reminderLockWaitMs = 10000;
@@ -1104,7 +1201,7 @@ async function reminderBackoffRetry(delayed = false) {
       assert.deepEqual(await readFile(marker), previous);
     }
     advance(1);
-    const checkDelay = delayed ? delayClaim(settings, 2) : () => {};
+    const checkDelay = delayed ? delayClaim(settings, 2, t) : () => {};
     const before = held.attempts;
     assert.deepEqual(await session.settle(facts, [], true), { kind: 'recorded', blocks: [settings.texts.reminder] });
     assert.equal(held.attempts - before, 2, 'the due reminder retries after back-off');
@@ -1115,16 +1212,17 @@ async function reminderBackoffRetry(delayed = false) {
 }
 
 storeTest('Y1: a skipped reminder backs off for 60 seconds and retries at the boundary',
-  () => reminderBackoffRetry());
+  t => reminderBackoffRetry(false, t));
 storeTest('delay: reminder retry survives a slow claim after back-off', { timeout: 30000 },
-  () => reminderBackoffRetry(true));
+  t => reminderBackoffRetry(true, t));
 
-storeTest('Y1: reminder back-off is shared by log instances using the same parent', async () => fixture(async ({ settings, reminder }) => {
+storeTest('Y1: reminder back-off is shared by log instances using the same parent', async t => fixture(async ({ settings, reminder }) => {
   settings.testHooks.reminderLockWaitMs = 50;
   await reminder(-7 * day);
-  const held = holdReminderLock(settings);
+  controlledClock(t);
+  const held = holdReminderLock(settings, false, t);
   try {
-    await (await openUsageLog(settings)).session('client', 'unknown').settle(facts, [], true);
+    await expireReminder(t, held, (await openUsageLog(settings)).session('client', 'unknown').settle(facts, [], true));
     assert.equal(held.attempts, 2, 'the first log instance reached the reminder acquisition');
   } finally { await held.release(); }
   const before = held.attempts;
@@ -1145,18 +1243,16 @@ storeTest('Y1: the due marker is rechecked after the reminder acquires the lock'
   assert.equal(await readFile(marker, 'utf8'), current);
 }));
 
-storeTest('Y1: a per-operation budget cannot extend the configured acquisition bound', async () => fixture(async ({ settings }) => {
+storeTest('Y1: a per-operation budget cannot extend the configured acquisition bound', async t => fixture(async ({ settings }) => {
   const held = await createUsageLock(settings).acquire();
   settings.lockWaitMs = 50;
   try {
-    const started = performance.now();
-    await assert.rejects(createUsageLock(settings).acquire(1000), error => error.code === 'USAGE_LOCK_UNAVAILABLE');
-    const elapsed = performance.now() - started;
-    assert.ok(elapsed >= 35 && elapsed < 900, 'configured 50 ms cap with scheduling margin: ' + elapsed);
+    await assert.rejects(underContention(t, settings, 50, next => createUsageLock(next).acquire(1000)), error => error.code === 'USAGE_LOCK_UNAVAILABLE');
   } finally { await held(); }
 }));
 
-storeTest('Y1: a pending reminder claim is bounded by the 50 ms timer', async () => fixture(async ({ settings }) => {
+storeTest('Y1: a pending reminder claim is bounded by the 50 ms timer', async t => fixture(async ({ settings }) => {
+  const clock = controlledClock(t);
   settings.testHooks.reminderLockWaitMs = 50;
   const entered = deferred(), held = deferred(), completed = deferred();
   let acquisitions = 0;
@@ -1170,9 +1266,12 @@ storeTest('Y1: a pending reminder claim is bounded by the 50 ms timer', async ()
   const settling = log.session('client', 'unknown').settle(facts, [], true);
   try {
     await Promise.race([entered.promise, settling.then(() => assert.fail('did not reach the held acquisition'))]);
-    const started = performance.now();
+    clock.advance(49); await nextTurn();
+    let returned = false; settling.then(() => { returned = true; }); await nextTurn();
+    assert.equal(returned, false, 'the pending claim retains the full 50 ms budget');
+    clock.advance(1); await nextTurn();
+    assert.equal(returned, true, 'the held claim returns at its controlled deadline');
     assert.deepEqual(await settling, { kind: 'recorded', blocks: [settings.texts.start] });
-    assert.ok(performance.now() - started < 900, 'the pending open must not extend the lock budget');
     assert.equal(log.state, 'usable');
   } finally { held.resolve(); await settling; await completed.promise; }
 }));
@@ -1221,7 +1320,8 @@ storeTest('L2a: a reminder store-marker failure after acquisition retries at the
   assert.deepEqual(JSON.parse(await readFile(marker, 'utf8')), { at: new Date(time).toISOString() });
 }));
 
-storeTest('Y1: a late successful reminder bind releases its lock', async () => fixture(async ({ settings, folders }) => {
+storeTest('Y1: a late successful reminder bind releases its lock', async t => fixture(async ({ settings, folders }) => {
+  const clock = controlledClock(t);
   settings.testHooks.reminderLockWaitMs = 50;
   const entered = deferred(), held = deferred(), completed = deferred();
   let acquisitions = 0;
@@ -1236,6 +1336,9 @@ storeTest('Y1: a late successful reminder bind releases its lock', async () => f
   const settling = session.settle(facts, [], true);
   try {
     await Promise.race([entered.promise, settling.then(() => assert.fail('did not reach the held acquisition'))]);
+    let returned = false; settling.then(() => { returned = true; });
+    clock.advance(50); await nextTurn();
+    assert.equal(returned, true, 'the held bind returns at its controlled deadline');
     assert.deepEqual(await settling, { kind: 'recorded', blocks: [settings.texts.start] });
   } finally { held.resolve(); await settling; await completed.promise; }
   if (process.platform !== 'win32') assert.deepEqual(await readdir(join(folders.parent, '.usage-lock.d')), []);

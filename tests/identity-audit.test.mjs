@@ -4,6 +4,7 @@ import { settledAuditTest } from './audit-lifecycle.mjs';
 import { fixtureTemporaryParent } from '../tools/fixture-directory.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { cpSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { basename, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -38,6 +39,8 @@ async function seed(host = process.platform) {
     const init = await WorkspaceInit.configure(process.cwd(), parent, 'fabricated', { stateDir: join(parent, 'state') });
     const made = await init.run({ location: root }, { askHost: async () => 'accept' });
     assert.equal(made.ok, true);
+    // Keep this own-work matrix's small template when making hundreds of copies. Creation and hand deletion have their own coverage.
+    await fs.rm(join(root, 'kurser', 'Övningskurs (påhittad)'), { recursive: true });
     const store = await OwnWorkStore.connectFolder(root, 'Eget material', made.workspace.ref);
     // Identity tests use a fabricated lock lease; real Python lock behaviour has its own regression below.
     for (const directory of ['journal', 'created']) await fs.mkdir(join(root, '_system/own-work', directory), { recursive: true });
@@ -68,18 +71,21 @@ async function seed(host = process.platform) {
   } catch (error) { await fs.rm(parent, { recursive: true, force: true }); throw error; }
 }
 let template;
-async function fixture(host = process.platform) {
+async function fixture(host = process.platform, bindWorkspace = true) {
   template ??= await seed();
   const parent = await fs.realpath(await fs.mkdtemp(join(await fixtureTemporaryParent(), 'sek-identity-audit-')));
   try {
-    await fs.cp(template.parent, parent, { recursive: true });
+    // Cases patch process-wide APIs and run serially. Use Node's native recursive
+    // copy here to avoid hundreds of asynchronous filesystem steps per fixture.
+    cpSync(template.parent, parent, { recursive: true });
     const root = join(parent, 'study'), ref = template.options.workspace;
     const init = await WorkspaceInit.configure(process.cwd(), parent, 'fabricated', { stateDir: join(parent, 'state') });
     const store = await OwnWorkStore.connectFolder(root, 'Eget material', ref);
     store.lock = async () => Object.assign(async () => {}, { verify() {} });
     const check = await platform(host, async () => {
       const workspace = await Workspace.configure(parent, init.config.layout, path => init.describe(path));
-      await workspace.bind(root, ref); return workspace;
+      if (bindWorkspace) await workspace.bind(root, ref);
+      return workspace;
     });
     const reads = new WorkspaceRead('fabricated', async () => ({ path: root, ref }));
     const options = { instance: 'fabricated', workspace: ref, under: workspaceReadRef('Eget material'), store: async () => store, reads };
@@ -131,7 +137,7 @@ async function probe(f, inject, action) {
 const call = async (f, tool, args = {}) => (await f.handlers.get(tool)(args)).structuredContent;
 const scenarios = [
   ...['workspace_tree_sek', 'file_read_sek', 'workspace_file_sek', 'describe_workspace_sek', 'own_work_describe', 'own_work_list', 'own_work_read', 'own_work_operation_read', 'own_work_operation_recover']
-    .map(tool => ({ name: tool, run: f => call(f, tool, tool.includes('file') ? { ref: workspaceReadRef('Eget material/Fabricated.md') }
+    .map(tool => ({ name: tool, bindWorkspace: !tool.startsWith('own_work_'), run: f => call(f, tool, tool.includes('file') ? { ref: workspaceReadRef('Eget material/Fabricated.md') }
       : tool === 'own_work_list' ? { workspaceId: f.saved.target.workspaceId }
       : tool.startsWith('own_work_') ? { target: f.saved.target, operationId: f.commit.operationId } : {}) })),
   { name: 'own_work_result_read', prepare: async f => {
@@ -148,8 +154,8 @@ const scenarios = [
   { name: 'own_work_commit', run: async f => {
     return call(f, 'own_work_commit', { ...f.commit, operationId: randomUUID(), expectedRevision: f.current.revision, changes: { properties: { set: { title: 'Fabricated next' } } } });
   } },
-  { name: 'operation_lookup_sek', run: f => call(f, 'operation_lookup_sek', { operationId: f.request.operationId }) },
-  { name: 'material_add_sek replay', run: f => call(f, 'material_add_sek', f.request) },
+  { name: 'operation_lookup_sek', bindWorkspace: true, run: f => call(f, 'operation_lookup_sek', { operationId: f.request.operationId }) },
+  { name: 'material_add_sek replay', bindWorkspace: true, run: f => call(f, 'material_add_sek', f.request) },
   { name: 'material_add_sek new', run: f => {
     f.options.fault = phase => { f.phase = phase; };
     return f.imports.add({ ...f.request, operationId: randomUUID(), name: 'New.txt' });
@@ -170,7 +176,7 @@ const scenarios = [
     f.store.describe = async () => { assert.equal(await independentFile(path, stat, fs.lstat, 'win32'), true); return {}; };
     return call(f, 'own_work_describe');
   } })),
-  { name: 'sekundanten_start', run: async f => {
+  { name: 'sekundanten_start', bindWorkspace: true, run: async f => {
     const server = createServer({ experimental: false, releaseIdentity: 'a'.repeat(64), surfaces: {
       instructions: 'Fabricated identity audit.', discoverDescription: 'Discover fabricated methods.',
       prepareDescription: 'Prepare fabricated methods.',
@@ -313,7 +319,8 @@ test('identity sites retain family refusals while log-only identity failures sta
     for (const host of [process.platform, ...(process.platform === 'win32' ? [] : ['win32'])]) {
       for (const scenario of scenarios) {
         t.signal.throwIfAborted();
-        const baseline = await fixture(host);
+        // Bind workspace consumers before probing; store-only cases use their own store directly.
+        const baseline = await fixture(host, scenario.bindWorkspace === true);
         let rows;
         try {
           await scenario.prepare?.(baseline);
@@ -324,7 +331,7 @@ test('identity sites retain family refusals while log-only identity failures sta
         for (const row of rows) {
           if (!await decidesIdentity(row)) continue;
           await settledAuditTest(t, `${host} ${scenario.name} ${row.key}`, {}, async () => {
-            const f = await fixture(host);
+            const f = await fixture(host, scenario.bindWorkspace === true);
             try {
               await scenario.prepare?.(f);
               const eventPath = join(f.root, '_system/logs/events.jsonl');

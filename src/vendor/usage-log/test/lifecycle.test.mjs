@@ -65,14 +65,63 @@ const storeTest = (...args) => facilityTest(storeNeeds, ...args);
 
 const facts = { tool: 'inspect', outcome: 'ok', code: 'OK', durationMs: 2, resultBytes: 42 };
 const segment = pathname => /^usage-[0-9a-f-]{36}\.jsonl$/.test(basename(pathname));
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+const clocks = new WeakMap();
+function controlledClock(t, timers = true) {
+  let clock = clocks.get(t);
+  if (!clock) {
+    let time = 0, ticking = false;
+    t.mock.method(performance, 'now', () => time);
+    clock = {
+      advance(ms) { time += ms; if (ticking) t.mock.timers.tick(ms); },
+      timers() { if (!ticking) { t.mock.timers.enable({ apis: ['setTimeout'] }); ticking = true; } },
+      get now() { return time; },
+    };
+    clocks.set(t, clock);
+  }
+  if (timers) clock.timers();
+  return clock;
+}
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
-function delayNextClaim(settings) {
+// Reach real contention, then spend the exact acquisition budget on the controlled clock.
+async function underContention(t, settings, budget, start = next => createUsageLock(next).acquire(budget)) {
+  const clock = controlledClock(t), reached = (() => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; })();
+  let settled = false, bound = false, closed = false;
+  const hooks = settings.testHooks;
+  const contender = { ...settings, testHooks: { ...hooks, lockStep: async (...args) => {
+    await hooks.lockStep?.(...args);
+    if (args[0] === 'bound') bound = true;
+    if (args[0] === 'contended') reached.resolve();
+    if (args[0] === 'closed') closed = true;
+  } } };
+  const observed = Promise.resolve(start(contender)).then(value => { settled = true; return { value }; }, error => { settled = true; return { error }; });
+  await Promise.race([reached.promise, observed.then(() => assert.fail('the operation did not reach contention'))]);
+  clock.advance(budget - 1); await nextTurn();
+  assert.equal(settled, false, 'contention cannot finish before its controlled budget');
+  clock.advance(1); await nextTurn();
+  assert.equal(settled, true, 'contention finishes at its controlled deadline');
+  const outcome = await observed;
+  // Expiry returns before an in-flight filesystem callback releases the claim.
+  while (bound && !closed) { await nextTurn(); clock.advance(0); }
+  if (outcome.error) throw outcome.error;
+  return outcome.value;
+}
+async function atDeadline(clock, work, budget) {
+  let settled = false;
+  work.then(() => { settled = true; }, () => { settled = true; });
+  clock.advance(budget - 1); await nextTurn();
+  assert.equal(settled, false, 'the controlled deadline has not expired');
+  clock.advance(1); await nextTurn();
+  assert.equal(settled, true, 'the controlled deadline returns without another tick');
+  return work;
+}
+function delayNextClaim(settings, t) {
+  const clock = controlledClock(t, false);
   const previous = settings.testHooks.lockStep;
   let delayed = false;
   settings.testHooks.lockStep = async (...args) => {
     await previous?.(...args);
-    if (args[0] === 'claim' && !delayed) { delayed = true; await pause(1500); }
+    if (args[0] === 'claim' && !delayed) { delayed = true; clock.advance(1500); }
   };
   return () => assert.equal(delayed, true, 'the uncontended claim reached its delay');
 }
@@ -101,6 +150,15 @@ async function fixture(run) {
   finally { await rm(root, { recursive: true, force: true }); }
 }
 
+function releaseSignal(settings, finished) {
+  const closed = deferred(), previous = settings.testHooks.lockStep;
+  settings.testHooks.lockStep = async (...args) => {
+    await previous?.(...args);
+    if (args[0] === 'closed' && finished()) closed.resolve();
+  };
+  return closed.promise;
+}
+
 // Wait for the asynchronous release before checking subsequent store activity.
 async function released(settings) {
   return createUsageLock(settings).acquire();
@@ -115,9 +173,9 @@ storeTest('A6a: connection.open uses the time at session creation', async () => 
   assert.equal(saved[1].at, at());
 }));
 
-async function sharedOpenRows(delayed = false) {
+async function sharedOpenRows(delayed = false, t) {
   return fixture(async ({ settings, folders, rows }) => {
-    const checkDelay = delayed ? delayNextClaim(settings) : () => {};
+    const checkDelay = delayed ? delayNextClaim(settings, t) : () => {};
     const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
     assert.notEqual(session.id, log.session('shell', 'unknown').id);
     assert.notEqual(session.id, basename(folders.directory));
@@ -129,8 +187,8 @@ async function sharedOpenRows(delayed = false) {
   });
 }
 
-storeTest('A6b: three settles share exactly one connection.open and a fresh session UUID', () => sharedOpenRows());
-storeTest('delay: repeated settles survive a slow uncontended claim', { timeout: 30000 }, () => sharedOpenRows(true));
+storeTest('A6b: three settles share exactly one connection.open and a fresh session UUID', t => sharedOpenRows(false, t));
+storeTest('delay: repeated settles survive a slow uncontended claim', { timeout: 30000 }, t => sharedOpenRows(true, t));
 
 storeTest('A6c: a prepared zero-call session writes open and close with calls zero', async () => fixture(async ({ settings, rows }) => {
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
@@ -227,80 +285,89 @@ storeTest('shutdown stops admissions synchronously, drains settles and closes ea
   assert.equal((await a.settle(facts, [], true)).kind, 'not-logged');
 }));
 
-storeTest('A6e: a held sync expires at shutdown budget, remains uncertain and holds the lock until completion', async () => fixture(async ({ settings, rows }) => {
+storeTest('A6e: a held sync expires at shutdown budget, remains uncertain and holds the lock until completion', async t => fixture(async ({ settings, rows }) => {
+  const clock = controlledClock(t);
+  let finishedWork = false;
+  const cleaned = releaseSignal(settings, () => finishedWork);
   const entered = deferred(), held = deferred(), finished = deferred();
   settings.testHooks.sync = async (file, pathname) => {
-    if (segment(pathname)) { entered.resolve(); await held.promise; }
+    if (segment(pathname)) { entered.resolve(); await held.promise; finishedWork = true; }
     await file.sync();
     if (segment(pathname)) finished.resolve();
   };
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
   const settling = session.settle(facts, [], true);
-  await entered.promise;
+  await Promise.race([entered.promise, settling.then(() => assert.fail('settle did not reach its held checkpoint'))]);
   try {
-    const start = performance.now();
-    await log.shutdown(100);
-    const elapsed = performance.now() - start;
-    assert.ok(elapsed >= 70 && elapsed < 500, `shutdown took ${elapsed} ms`);
+    await atDeadline(clock, log.shutdown(100), 100);
     assert.deepEqual(await session.admit(true), { kind: 'run', logging: false });
     assert.deepEqual(await settling, { kind: 'cannot-write', blocks: [settings.texts.stop] });
-    await assert.rejects(createUsageLock(settings).acquire(500));
+    await assert.rejects(underContention(t, settings, 500));
   } finally { held.resolve(); }
   await finished.promise;
+  await cleaned;
   const release = await released(settings); await release();
   assert.equal((await rows()).filter(row => row.kind === 'connection.close').length, 0);
   assert.equal(log.state, 'unusable');
 }));
 
-storeTest('shutdown expiry cancels queued settles before any late payload', async () => fixture(async ({ settings, rows }) => {
+storeTest('shutdown expiry cancels queued settles before any late payload', async t => fixture(async ({ settings, rows }) => {
+  const clock = controlledClock(t);
+  let finishedWork = false;
+  const cleaned = releaseSignal(settings, () => finishedWork);
   const entered = deferred(), held = deferred();
-  settings.prepare = async () => { entered.resolve(); await held.promise; };
+  settings.prepare = async () => { entered.resolve(); await held.promise; finishedWork = true; };
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
   const first = session.settle(facts, [], true), second = session.settle(facts, [], true);
-  await entered.promise;
+  await Promise.race([entered.promise, first.then(() => assert.fail('settle did not reach its held checkpoint'))]);
   try {
-    await log.shutdown(20);
+    await atDeadline(clock, log.shutdown(20), 20);
     assert.equal((await first).kind, 'cannot-write');
     assert.equal((await second).kind, 'cannot-write');
   } finally { held.resolve(); }
+  await cleaned;
   const release = await released(settings); await release();
   assert.deepEqual(await rows(), []);
   await assert.rejects(readFile(join(resolveUsageFolders(settings).parent, '.usage-log-store')), { code: 'ENOENT' });
 }));
 
-storeTest('an admission awaiting preparation cannot enable logging after shutdown', async () => fixture(async ({ settings, rows }) => {
+storeTest('an admission awaiting preparation cannot enable logging after shutdown', async t => fixture(async ({ settings, rows }) => {
+  const clock = controlledClock(t);
   const entered = deferred(), held = deferred();
   settings.prepare = async () => { entered.resolve(); await held.promise; };
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
   const admitting = session.admit(true);
-  await entered.promise;
-  await log.shutdown(20); held.resolve();
+  await Promise.race([entered.promise, admitting.then(() => assert.fail('admission did not reach preparation'))]);
+  await atDeadline(clock, log.shutdown(20), 20); held.resolve();
   assert.deepEqual(await admitting, { kind: 'run', logging: false });
   assert.deepEqual(await rows(), []);
   await assert.rejects(readFile(join(resolveUsageFolders(settings).parent, '.usage-log-store')), { code: 'ENOENT' });
 }));
 
-storeTest('close is best effort and bounded by two seconds even if its sync is held', async () => fixture(async ({ settings, rows }) => {
+storeTest('close is best effort and bounded by two seconds even if its sync is held', async t => fixture(async ({ settings, rows }) => {
+  const clock = controlledClock(t);
+  let finishedWork = false;
+  const cleaned = releaseSignal(settings, () => finishedWork);
   const entered = deferred(), held = deferred();
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
   await session.admit(true);
   settings.testHooks.sync = async (file, pathname) => {
-    if (segment(pathname)) { entered.resolve(); await held.promise; }
+    if (segment(pathname)) { entered.resolve(); await held.promise; finishedWork = true; }
     await file.sync();
   };
-  const start = performance.now(), closing = session.close('closed');
-  await entered.promise;
+  const closing = session.close('closed');
+  await Promise.race([entered.promise, closing.then(() => assert.fail('close did not reach sync'))]);
   try {
-    await closing;
-    const elapsed = performance.now() - start;
-    assert.ok(elapsed >= 1800 && elapsed < 2600, `close took ${elapsed} ms`);
-    await assert.rejects(createUsageLock(settings).acquire(500));
+    await atDeadline(clock, closing, 2000);
+    await assert.rejects(underContention(t, settings, 500));
   } finally { held.resolve(); }
+  await cleaned;
   const release = await released(settings); await release();
   assert.equal((await rows()).filter(row => row.kind === 'connection.close').length, 1);
 }));
 
-storeTest('shutdown does not wait beyond its remaining budget for a close', async () => fixture(async ({ settings }) => {
+storeTest('shutdown does not wait beyond its remaining budget for a close', async t => fixture(async ({ settings }) => {
+  const clock = controlledClock(t);
   const entered = deferred(), held = deferred();
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
   await session.admit(true);
@@ -310,10 +377,9 @@ storeTest('shutdown does not wait beyond its remaining budget for a close', asyn
   };
   const closing = session.close('closed');
   await Promise.race([entered.promise, closing.then(() => assert.fail('close did not reach its held sync'))]);
-  const start = performance.now(), stopping = log.shutdown(60);
+  const stopping = log.shutdown(60);
   try {
-    await stopping;
-    assert.ok(performance.now() - start < 400);
+    await atDeadline(clock, stopping, 60);
     assert.deepEqual(await session.admit(true), { kind: 'run', logging: false });
   } finally { held.resolve(); }
   await closing;
@@ -351,7 +417,8 @@ storeTest('a failed close is best effort and is never retried', async () => fixt
   assert.deepEqual(await rows(), []);
 }));
 
-storeTest('shutdown admits without logging while a settle is still draining', async () => fixture(async ({ settings }) => {
+storeTest('shutdown admits without logging while a settle is still draining', async t => fixture(async ({ settings }) => {
+  const clock = controlledClock(t);
   const entered = deferred(), held = deferred();
   settings.testHooks.sync = async (file, pathname) => {
     if (segment(pathname)) { entered.resolve(); await held.promise; }
@@ -359,12 +426,16 @@ storeTest('shutdown admits without logging while a settle is still draining', as
   };
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
   const settling = session.settle(facts, [], true);
-  await entered.promise;
+  await Promise.race([entered.promise, settling.then(() => assert.fail('settle did not reach its held checkpoint'))]);
   const stopping = log.shutdown(5000);
   let permissions = 0;
   settings.permission = async () => { permissions++; return 'confirmed'; };
   try {
-    assert.deepEqual(await Promise.race([session.admit(true), pause(100).then(() => 'still waiting')]), { kind: 'run', logging: false });
+    let admitted = false;
+    const admitting = session.admit(true).then(value => { admitted = true; return value; });
+    await nextTurn();
+    assert.equal(admitted, true, 'admission does not wait for the draining settle');
+    assert.deepEqual(await admitting, { kind: 'run', logging: false });
     assert.equal(permissions, 0);
   } finally { held.resolve(); }
   await settling; await stopping;
@@ -379,7 +450,8 @@ storeTest('shutdown makes later maintenance inert in an already prepared store',
   assert.deepEqual(io, []);
 }));
 
-storeTest('shutdown starts the close budget after the last in-flight settle finishes', async () => fixture(async ({ settings, rows }) => {
+storeTest('shutdown starts the close budget after the last in-flight settle finishes', async t => fixture(async ({ settings, rows }) => {
+  const clock = controlledClock(t);
   const entered = deferred(), held = deferred();
   let first = true;
   settings.testHooks.sync = async (file, pathname) => {
@@ -388,28 +460,32 @@ storeTest('shutdown starts the close budget after the last in-flight settle fini
   };
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
   const settling = session.settle(facts, [], true);
-  await entered.promise;
+  await Promise.race([entered.promise, settling.then(() => assert.fail('settle did not reach its held checkpoint'))]);
   const stopping = log.shutdown(4000);
-  await pause(2100); held.resolve();
+  clock.advance(2100); await nextTurn(); held.resolve();
   assert.equal((await settling).kind, 'recorded');
   await stopping;
   assert.equal((await rows()).filter(row => row.kind === 'connection.close').length, 1);
 }));
 
-storeTest('expiry during the service check prevents the subsequent segment write', async () => fixture(async ({ settings, rows }) => {
+storeTest('expiry during the service check prevents the subsequent segment write', async t => fixture(async ({ settings, rows }) => {
+  const clock = controlledClock(t);
+  let finishedWork = false;
+  const cleaned = releaseSignal(settings, () => finishedWork);
   const entered = deferred(), held = deferred();
   let holdNextCheck = false;
   settings.testHooks.io = (operation, pathname) => {
     if (operation === 'open' && segment(pathname)) holdNextCheck = true;
   };
   settings.check = async () => {
-    if (holdNextCheck) { holdNextCheck = false; entered.resolve(); await held.promise; }
+    if (holdNextCheck) { holdNextCheck = false; entered.resolve(); await held.promise; finishedWork = true; }
   };
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
   const settling = session.settle(facts, [], true);
-  await entered.promise;
-  try { await log.shutdown(20); assert.equal((await settling).kind, 'cannot-write'); }
+  await Promise.race([entered.promise, settling.then(() => assert.fail('settle did not reach its held checkpoint'))]);
+  try { await atDeadline(clock, log.shutdown(20), 20); assert.equal((await settling).kind, 'cannot-write'); }
   finally { held.resolve(); }
+  await cleaned;
   const release = await released(settings); await release();
   assert.deepEqual(await rows(), []);
 }));

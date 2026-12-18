@@ -19,7 +19,7 @@ async function reconnect(peer,location){
 }
 
 for(const language of ['sv','en'])for(const damage of ['deleted','moved','marker-only loss','POINTER_MISSING','POINTER_INVALID']){
-  test(`real stdio ${damage} leads through confirmed folder setup again in ${language}`,async t=>{
+  test(`real stdio ${damage} leads through confirmed folder connection in ${language}`,async t=>{
     const f=await savedFixture(t),peer=await f.connect(language),pointer=join(f.state,hash(f.parent));
     const preserved=damage==='deleted'||damage==='moved'?join(f.parent,'retained-study'):f.root;
     if(damage==='deleted'){await cp(f.root,preserved,{recursive:true});await rm(f.root,{recursive:true});}
@@ -30,18 +30,36 @@ for(const language of ['sv','en'])for(const damage of ['deleted','moved','marker
     const before=await snapshotWithoutCallLog(preserved),path=join(preserved,f.saved.folder,f.saved.name),bytes=await readFile(path);
     const start=await peer.call('sekundanten_start');assert.equal(start.folder.binding,'unbound');
     assert.equal(start.tools.init_workspace_sek,'available');
-    assert.match(start.instructions,/first step is init_workspace_sek/);
+    const missingChoice=['deleted','moved'].includes(damage);
+    // Reconnection changes only the pointer; new setup has its own proposal and yes.
+    if(missingChoice)assert.match(start.instructions,/where it is now.*set up a new study folder/);
+    else assert.match(start.instructions,/first step is init_workspace_sek/);
     assert.doesNotMatch(start.instructions,/cannot determine/);
     assert.doesNotMatch(start.say.join(' '),/Min riktning|My direction/);
     const say=start.say.join(' ');
-    assert.match(say,language==='sv'?/ansluta.*skapa/s:/connect.*create/s);
-    if(['deleted','moved','marker-only loss'].includes(damage)){
+    if(missingChoice){
+      assert.match(say,language==='sv'?/valda studiemapp kan inte hittas.*mappen finns nu.*ny studiemapp.*sagt ja/s:/chosen study folder cannot be found.*where it is now.*new study folder.*said yes/s);
+      assert.doesNotMatch(start.instructions,/create a new|first step/i);
+      const missingBefore=await snapshotWithoutCallLog(f.parent);
+      const noLocation=await peer.call('init_workspace_sek');
+      assert.equal(noLocation.code,'NEEDS_CONFIRMATION');assert.ok(noLocation.confirmation?.token);
+      assert.ok(noLocation.proposal?.path);assert.notEqual(noLocation.proposal.path,f.root);
+      assert.equal((await peer.call('init_workspace_sek',{location:noLocation.proposal.path,confirm:false})).code,'DECLINED');
+      assert.deepEqual(await snapshotWithoutCallLog(f.parent),missingBefore);
+      const newLocation=await peer.call('init_workspace_sek',{location:join(f.parent,'new-study')});
+      assert.equal(newLocation.ok,false);assert.equal(newLocation.code,'NEEDS_CONFIRMATION');
+      assert.ok(newLocation.confirmation?.token);assert.equal(newLocation.proposal?.path,join(f.parent,'new-study'));
+      assert.equal((await peer.call('init_workspace_sek',{location:newLocation.proposal.path,confirm:false})).code,'DECLINED');
+      assert.deepEqual(await snapshotWithoutCallLog(f.parent),missingBefore);
+      await assert.rejects(readFile(join(f.parent,'new-study','.sekundanten.json')),{code:'ENOENT'});
+    }else assert.match(say,language==='sv'?/ansluta.*skapa/s:/connect.*create/s);
+    if(damage==='marker-only loss'){
       assert.match(say,language==='sv'?/studiemapp är inte ansluten här.*flyttats.*tagits bort.*kontrollera/s:/study folder is not connected here.*moved.*removed.*check/s);
     }
     else if(damage==='POINTER_INVALID')assert.match(say,language==='sv'?/sparade anslutningen.*inte.*använda/s:/saved connection.*cannot be used/s);
     const refused=methodReply(await peer.client.callTool({name:'support_discover',arguments:{}}));
     assert.equal(refused.code,'NOT_INITIALISED');assert.equal(refused.ok,false);
-    const location=damage==='moved'||damage==='POINTER_INVALID'?preserved:join(f.parent,'new-study');
+    const location=missingChoice||damage==='POINTER_INVALID'?preserved:join(f.parent,'new-study');
     await reconnect(peer,location);
     assert.equal(await readFile(path).then(value=>value.equals(bytes)),true);
     assert.deepEqual(await snapshotWithoutCallLog(preserved),before);

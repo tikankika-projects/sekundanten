@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ps-launch-v2.schema.json",
   "title": "ps-launch.json, schema version 2",
-  "description": "Versioned launch data at the chosen package root. Service-named placements explicitly declare serving mode and consumer routes client and shell. Unknown names or versions refuse; no scanning, inference, fetching, building or initialisation.",
+  "description": "Versioned launch data at the chosen package root. Service-named placements explicitly declare serving mode and consumer routes client and shell. Unknown names or versions refuse; no scanning, inference, fetching, building or initialisation; a box build may run a declared install step under v0.0.48.",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -107,7 +107,23 @@
       "items": {
         "$ref": "#/$defs/argument"
       },
-      "description": "The whole argument list after the program, entry included: a path relative to the package root, or -m and a module. The launcher adds nothing."
+      "description": "The whole argument list after the program, entry included: a path relative to the package root, or -m and a module. The launcher adds nothing.",
+      "allOf": [
+        {
+          "contains": {
+            "const": "{serviceMode}"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "const": "{usageLogDir}"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
     },
     "argument": {
       "description": "Either plain text with no braces that does not start as an absolute or home path (a slash, a tilde, a backslash, or a drive letter and colon), or exactly one whole placeholder from the closed set. There is no partial substitution.",
@@ -119,7 +135,9 @@
           "enum": [
             "{workspace}",
             "{clientLabel}",
-            "{logDir}"
+            "{logDir}",
+            "{serviceMode}",
+            "{usageLogDir}"
           ]
         }
       ]
@@ -240,6 +258,19 @@
         },
         "mode": {
           "const": "local"
+        },
+        "nova": {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": "string",
+              "pattern": "^http://127\\.0\\.0\\.1:(?:102[4-9]|10[3-9][0-9]|1[1-9][0-9]{2}|[2-9][0-9]{3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
+            }
+          },
+          "required": [
+            "origin"
+          ],
+          "additionalProperties": false
         }
       }
     },
@@ -281,6 +312,130 @@
         },
         "mode": {
           "const": "box"
+        },
+        "install": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/boxInstall"
+          }
+        }
+      }
+    },
+    "boxInstall": {
+      "type": "object",
+      "required": [
+        "runtime",
+        "tool",
+        "folder",
+        "lockSha256",
+        "steps",
+        "interpreter"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "runtime": {
+          "const": "python"
+        },
+        "tool": {
+          "type": "object",
+          "required": [
+            "program",
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "program": {
+              "const": "uv"
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"
+            }
+          }
+        },
+        "folder": {
+          "$ref": "#/$defs/installPath"
+        },
+        "interpreter": {
+          "$ref": "#/$defs/installPath"
+        },
+        "lockSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/toolStep"
+            },
+            {
+              "$ref": "#/$defs/interpreterStep"
+            }
+          ],
+          "items": false
+        },
+        "env": {
+          "type": "string",
+          "pattern": "^(?!(?:PATH|HOME|NODE_OPTIONS|ENV|BASH_ENV|SHELLOPTS|IFS|CDPATH|TMPDIR|XDG_CONFIG_HOME)$)(?!(?:LD_|DYLD_|PYTHON|NODE_|NPM_|UV_))[A-Z][A-Z0-9_]*$"
+        }
+      }
+    },
+    "installPath": {
+      "type": "string",
+      "pattern": "^(?!\\.{1,2}(?:/|$))[A-Za-z0-9._][A-Za-z0-9._-]*(?:/(?!\\.{1,2}(?:/|$))[A-Za-z0-9._][A-Za-z0-9._-]*)*$"
+    },
+    "toolStep": {
+      "type": "object",
+      "required": [
+        "run",
+        "args"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "const": "tool"
+        },
+        "args": {
+          "const": [
+            "sync",
+            "--frozen"
+          ]
+        }
+      }
+    },
+    "interpreterStep": {
+      "type": "object",
+      "required": [
+        "run",
+        "args"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "const": "interpreter"
+        },
+        "args": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 11,
+          "prefixItems": [
+            {
+              "const": "-m"
+            },
+            {
+              "const": "compileall"
+            },
+            {
+              "const": "-q"
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/installPath"
+          }
         }
       }
     },
@@ -323,7 +478,7 @@
           }
         }
       ],
-      "description": "A local route carries no literal location or workspace placeholder, including paths after = and relative paths with separators. Init chooses the place and the state folder remembers it."
+      "description": "A local route carries no literal location or box-only placeholder ({workspace}, {serviceMode} or {usageLogDir}), including paths after = and relative paths with separators. Init chooses the place and the state folder remembers it."
     },
     "localLiteralArgument": {
       "type": "string",

@@ -59,6 +59,56 @@ test('one append helper rotates one older segment and preserves delivery archive
   assert.equal((await readFile(join(directory, 'events.1.jsonl'), 'utf8'))[0], 'y');
   assert.deepEqual((await readdir(directory)).sort(), ['events.1.jsonl', 'events.jsonl']);
 });
+const call = () => ({ at: new Date().toISOString(), callId: randomUUID(), tool: 'file_read_sek', outcome: 'ok', code: null,
+  durationMs: 0, resultBytes: 1, methodologyVersion: 'a'.repeat(64) });
+for (const name of ['calls.jsonl', 'events.jsonl', 'delivery.jsonl']) {
+  const row = () => name === 'calls.jsonl' ? call() : name === 'events.jsonl' ? event() : { fabricated: true };
+  for (const existingFolders of [false, true]) test(`refused admission creates no log or folders: ${name}, existing=${existingFolders}`, async t => {
+    const root = await temporaryDirectory(t, 'sek-log-refused-'), directory = join(root, '_system/logs');
+    if (existingFolders) await mkdir(directory, { recursive: true });
+    assert.equal(await appendLog({ path: root }, name, row(), { beforeWrite: async () => { throw Error('Fabricated refusal'); } }), 'unavailable');
+    assert.deepEqual(await readdir(existingFolders ? directory : root), []);
+  });
+  test(`refused admission preserves both segments at the rotation threshold: ${name}`, async t => {
+    const root = await temporaryDirectory(t, 'sek-log-refused-rotation-'), directory = join(root, '_system/logs');
+    await mkdir(directory, { recursive: true });
+    const active = Buffer.alloc(workspaceLogLimit, 'a'), retained = Buffer.from('Fabricated retained segment\n');
+    const archive = name.replace('.jsonl', '.1.jsonl');
+    await writeFile(join(directory, name), active); await writeFile(join(directory, archive), retained);
+    assert.equal(await appendLog({ path: root }, name, row(), { beforeWrite: async () => { throw Error('Fabricated refusal'); } }), 'unavailable');
+    assert.ok((await readFile(join(directory, name))).equals(active), 'the active segment stays byte-identical');
+    assert.ok((await readFile(join(directory, archive))).equals(retained), 'the retained segment stays byte-identical');
+    assert.deepEqual((await readdir(directory)).sort(), [archive, name].sort());
+  });
+}
+for (const rotate of [false, true]) test(`admission lost during segment inspection prevents ${rotate ? 'rotation' : 'O_CREAT'}`, async t => {
+  const { createRequire, syncBuiltinESMExports } = await import('node:module');
+  const fs = createRequire(import.meta.url)('node:fs/promises');
+  const root = await temporaryDirectory(t, 'sek-log-late-refusal-'), directory = join(root, '_system/logs');
+  await mkdir(directory, { recursive: true });
+  const active = Buffer.alloc(workspaceLogLimit, 'a'), retained = Buffer.from('Fabricated retained segment\n');
+  if (rotate) {
+    await writeFile(join(directory, 'calls.jsonl'), active);
+    await writeFile(join(directory, 'calls.1.jsonl'), retained);
+  }
+  const inspect = fs.lstat; let admitted = true;
+  fs.lstat = async (path, ...args) => {
+    try { return await inspect(path, ...args); }
+    finally { if (basename(String(path)) === 'calls.jsonl') admitted = false; }
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await appendLog({ path: root }, 'calls.jsonl', call(), { beforeWrite: async () => {
+      if (!admitted) throw Error('Fabricated lost admission');
+    } }), 'unavailable');
+  } finally { fs.lstat = inspect; syncBuiltinESMExports(); }
+  assert.equal(admitted, false, 'the evidence changed after directory admission');
+  assert.deepEqual((await readdir(directory)).sort(), rotate ? ['calls.1.jsonl', 'calls.jsonl'] : []);
+  if (rotate) {
+    assert.ok((await readFile(join(directory, 'calls.jsonl'))).equals(active));
+    assert.ok((await readFile(join(directory, 'calls.1.jsonl'))).equals(retained));
+  }
+});
 for (const platform of [process.platform, ...(process.platform === 'darwin' ? ['win32'] : [])]) test(`append refuses a swapped held folder, linked log and stale destination without writing elsewhere: ${platform}`, async t => {
   const root = await temporaryDirectory(t, 'sek-log-swap-');
   const elsewhere = await temporaryDirectory(t, 'sek-log-other-');
@@ -68,6 +118,7 @@ for (const platform of [process.platform, ...(process.platform === 'darwin' ? ['
   let attempted = false, held = false, blocked = false, linked = false;
   Object.defineProperty(process, 'platform', { ...descriptor, value: platform });
   try { assert.equal(await appendLog({ path: root, identity }, 'events.jsonl', event(), { beforeWrite: async () => {
+    if (attempted || !await stat(join(root, '_system/logs/events.jsonl')).catch(() => undefined)) return;
     attempted = true;
     try { await rename(join(root, '_system/logs'), join(root, '_system/held')); held = true; }
     catch (error) {

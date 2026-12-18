@@ -10,14 +10,14 @@ import { Diagnostics } from '../dist/diagnostics.js';
 import { WorkspaceInit } from '../dist/init-workspace.js';
 import { Workspace } from '../dist/workspace.js';
 import { createServer } from '../dist/server.js';
+import { boxDescriptionAddition, boxStorage } from '../dist/notes-texts.js';
 import { stateFolderNotice } from '../dist/person-texts.js';
-import { checkoutDiagnostics, fixture } from './helpers.mjs';
+import { checkoutDiagnostics, fixture, methodTools } from './helpers.mjs';
 
 const boxNotice = 'Det här är en testversion av Sekundanten. Den kan ändras och innehålla fel.';
 const notice = `${boxNotice} Om AI:n inte har hela filen oförändrad lägger du den själv i Osorterat.`;
 const restrictedInstructions = 'Set-up, upgrade, context and course actions are unavailable on this connection.';
-const boxInstructions = 'This connection is read-only; set-up, upgrade, context and course actions are unavailable.';
-const boxMessage = 'Den här anslutningen är skrivskyddad. Du kan läsa studiemappen här. För att spara eller sätta upp en mapp behöver du en lokal anslutning i din AI-klient.';
+const boxInstructions = 'Set-up, upgrade, context, ordinary study-file editing and course creation are unavailable.';
 const readJson = async path => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 
 const releaseVersion = (await readJson('../package.json')).version;
@@ -73,26 +73,35 @@ async function connect(t, mode, route = 'client', connectionMode = 'local-stdio'
 for (const mode of ['local', 'box', 'experiment', 'fixture']) for (const route of ['client', 'shell']) for (const connectionMode of ['local-stdio', 'bridged']) {
   test(`${mode}/${route}/${connectionMode} serves the route's instructions and fixed launch sentences`, async t => {
     const { sdk, instructions } = await connect(t, mode, route, connectionMode);
-    const availability = mode === 'box' ? ` ${boxInstructions}` : route === 'shell' || connectionMode === 'bridged' ? ` ${restrictedInstructions}` : '';
+    const availability = mode === 'box'
+      ? ` ${route === 'shell' ? boxDescriptionAddition.en + ' ' : ''}${boxStorage.en} ${boxInstructions}`
+      : route === 'shell' || connectionMode === 'bridged' ? ` ${restrictedInstructions}` : '';
     const noticeInstruction = mode === 'experiment' || mode === 'fixture'
       ? ` Mention this notice to the person once at the start: ${route === 'shell' ? boxNotice : notice}`
       : ' Mention the test-version notice returned by ' + (mode === 'local' && route === 'client' ? 'sekundanten_start' : 'describe_workspace_sek') + ' once at the start, in their announced language' +
         (mode === 'box' ? '.' : ', and state the version reported by sekundanten_start.');
     if (mode === 'box') {
-      assert.match(sdk.getInstructions(), /^This is a read-only study-folder connection\./);
-      for (const tool of ['describe_workspace_sek', 'workspace_tree_sek', 'file_read_sek']) assert.ok(sdk.getInstructions().includes(tool));
-      assert.doesNotMatch(sdk.getInstructions(), /support_discover|support_prepare|method_read_sek/);
+      assert.match(sdk.getInstructions(), /study folder.*method support.*delivery log/);
+      for (const tool of ['describe_workspace_sek', 'workspace_tree_sek', 'file_read_sek', ...methodTools]) assert.ok(sdk.getInstructions().includes(tool));
       assert.equal(sdk.getInstructions().endsWith(noticeInstruction + availability), true);
     } else assert.equal(sdk.getInstructions(), instructions + noticeInstruction + availability);
   });
 }
 
 for (const mode of ['local', 'box']) {
-  test(`${mode} opening reply returns the exact notice and preserves the box message`, async t => {
+  test(`${mode} opening reply returns the exact notice and presents box storage once`, async t => {
     const { sdk } = await connect(t, mode);
     const result = await sdk.callTool({ name: mode === 'local' ? 'sekundanten_start' : 'describe_workspace_sek', arguments: {} });
-    assert.equal(result.structuredContent.notice, mode === 'box' ? boxNotice : notice);
-    assert.equal(result.structuredContent.message, mode === 'box' ? boxMessage : undefined);
+    if (mode === 'box') {
+      assert.deepEqual(result.structuredContent.notice, {
+        sv: boxNotice, en: 'This is a test version of Sekundanten. It may change and contain faults.',
+      });
+      assert.deepEqual(result.structuredContent.dataLocationText, boxStorage);
+      assert.equal(Object.hasOwn(result.structuredContent, 'message'), false);
+    } else {
+      assert.equal(result.structuredContent.notice, notice);
+      assert.equal(result.structuredContent.message, undefined);
+    }
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   });
 }

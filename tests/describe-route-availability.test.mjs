@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { logFixture } from './log-fixture.mjs';
-import { serviceIntroduction } from '../dist/shell-declarations.js';
+import { serviceIntroduction, boxIntroduction } from '../dist/shell-declarations.js';
+import { boxStorage } from '../dist/notes-texts.js';
 
 for (const connectionMode of ['local-stdio', 'bridged']) {
   test(`local client describe is neither inventoried nor callable, before and after binding: ${connectionMode}`, async t => {
@@ -31,15 +34,30 @@ for (const [mode, route] of [['local', 'shell'], ['box', 'client'], ['box', 'she
     const reply = await f.call('describe_workspace_sek');
     assert.equal(reply.ok, true); assert.equal(reply.workspace, null);
     assert.equal(reply.mode, mode); assert.equal(reply.route, route);
-    assert.equal(reply.readOnly, mode === 'box');
-    assert.deepEqual(reply.dataLocationText, serviceIntroduction.dataLocationText);
-    assert.equal(reply.declareAmendment, '0.0.19');
+    const notes = mode === 'box';
+    assert.equal(reply.readOnly, false);
+    assert.deepEqual(reply.dataLocationText, notes ? boxStorage : (mode === 'box' ? boxIntroduction : serviceIntroduction).dataLocationText);
+    assert.equal(reply.declareAmendment, '0.0.45');
     assert.ok(reply.components.some(component => component.kind === 'inbox'));
     const described = await f.sdk.callTool({ name: 'describe_workspace_sek', arguments: {} });
     const text = described.content.find(part => part.type === 'text').text;
     const inbox = JSON.parse(text).components.find(component => component.kind === 'inbox');
     assert.deepEqual(Object.keys(inbox).slice(0, 4), ['id', 'label', 'kind', 'folder']);
     assert.match(f.sdk.getInstructions(), /notice returned by describe_workspace_sek/);
+  });
+}
+
+for (const [mode, route] of [['local', 'shell'], ['box', 'client'], ['box', 'shell']]) {
+  for (const thrown of [false, true]) test(`failed describe retains C45: ${mode}/${route}, thrown ${thrown}`, async t => {
+    const f = await logFixture(t, { mode, route });
+    f.check.check = async () => {
+      if (thrown) throw Object.assign(new Error('Fabricated unsupported drive'), { code: 'DRIVE_UNSUPPORTED' });
+      return { binding: 'unbound', code: 'DRIVE_UNSUPPORTED' };
+    };
+    const reply = await f.call('describe_workspace_sek');
+    assert.equal(reply.ok, false);
+    assert.equal(reply.code, 'DRIVE_UNSUPPORTED');
+    assert.equal(reply.declareAmendment, '0.0.45');
   });
 }
 
@@ -56,4 +74,24 @@ test('read-only Reader describe keeps methods and lookup without add or saving d
   assert.ok(reply.components.some(component => component.label === 'Teori'));
   assert.ok(reply.scopes.flatMap(scope => scope.operations).some(action => action.tool === 'operation_lookup_sek'));
   assert.deepEqual(reply.actions.map(action => action.tool), ['workspace_tree_sek', 'file_read_sek', 'method_read_sek']);
+});
+
+test('0.0.42 schema and fabricated fixtures retain their pinned source bytes', async () => {
+  const source = await readFile(new URL('./contract-processes/SOURCE.md', import.meta.url), 'utf8');
+  assert.ok(source.includes('a1febbb9b647cd5eb02c76f5c09866902e84eb3b'));
+  for (const name of ['declaration-v0.0.42.schema.json', 'test/fixtures/declaration-v0.0.42/cases.json']) {
+    const bytes = await readFile(new URL('./contract-processes/' + name, import.meta.url));
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    assert.ok(source.includes('`' + name + '` | `' + digest + '`'), name);
+  }
+});
+
+test('0.0.45 schema and fabricated fixtures retain their pinned source bytes', async () => {
+  const source = await readFile(new URL('./contract-processes/SOURCE.md', import.meta.url), 'utf8');
+  assert.ok(source.includes('50a2ba77a071efcc93564f8bbbbf79535ebd1114'));
+  for (const name of ['declaration-v0.0.45.schema.json', 'test/fixtures/declaration-v0.0.45/cases.json']) {
+    const bytes = await readFile(new URL('./contract-processes/' + name, import.meta.url));
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    assert.ok(source.includes('`' + name + '` | `' + digest + '`'), name);
+  }
 });

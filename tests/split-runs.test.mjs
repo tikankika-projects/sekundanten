@@ -172,8 +172,8 @@ test('shell and AI tool forms stay identical and retain every previously require
     if (name === 'own_work_commit') assert.deepEqual(row.required, ['id', 'text']);
     assert.ok(row.required.includes('text')); assert.equal(Object.hasOwn(row.properties, 'parts'), false);
     assert.equal(row.properties.moreParts.minItems, 1); assert.equal(row.properties.moreParts.maxItems, 99);
-    assert.equal(row.properties.text.title, 'Min text / My text');
-    assert.equal(row.properties.moreParts.items.properties.text.title, 'Min text / My text');
+    assert.equal(row.properties.text.title, 'My text');
+    assert.equal(row.properties.moreParts.items.properties.text.title, 'My text');
     assert.ok(!row.required.includes('moreParts'));
     assert.match(tool.description, /different writers.*moreParts/); assert.match(tool.description, /olika.*moreParts/);
     assert.match(tool.description, /unknown.*extra question/);

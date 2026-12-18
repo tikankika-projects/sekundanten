@@ -1,3 +1,4 @@
+import { expectedActionForm } from './field-labels.mjs';
 import { shellObserver } from './shell-observer.mjs';
 import { cleanupAfterTest } from './helpers.mjs';
 import { fixtureTemporaryParent } from '../tools/fixture-directory.mjs';
@@ -18,6 +19,7 @@ import { Workspace } from '../dist/workspace.js';
 import { WorkspaceInit } from '../dist/init-workspace.js';
 import { OwnWorkStore } from '../dist/own-work-store.js';
 import { workspaceReadRef } from '../dist/workspace-read.js';
+import { validAddReceipt, addReceiptChecks } from './contract-processes/amendment029.mjs';
 import { checkoutDiagnostics, credentialEnvironment } from './helpers.mjs';
 
 const call = async (client, name, args = {}) => (await client.callTool({ name, arguments: args })).structuredContent;
@@ -53,7 +55,7 @@ test('family imports retain unscanned receipts across real stdio restart and ord
   assert.equal(Object.hasOwn(describe, 'runProfile'), false);
   const component = describe.components.find(component => component.kind === 'inbox');
   const addTool = (await first.listTools()).tools.find(tool => tool.name === 'material_add_sek');
-  assert.deepEqual(component.operations, [{ name: 'material.add', kind: 'operation', label: { sv: 'Lägg till material', en: 'Add material' }, tool: 'material_add_sek', inputSchema: addTool.inputSchema }]);
+  assert.deepEqual(component.operations, [{ name: 'material.add', kind: 'operation', label: { sv: 'Lägg till material', en: 'Add material' }, tool: 'material_add_sek', fieldValueLabels: { encoding: { base64: { sv: 'Base64', en: 'Base64' }, 'utf-8': { sv: 'UTF-8-text', en: 'UTF-8 text' } }, '/source/kind': { own: { sv: 'Mitt eget material', en: 'My own material' }, excerpt: { sv: 'Utdrag ur en källa', en: 'Excerpt from a source' } } }, ...expectedActionForm(addTool.inputSchema, 'material_add_sek') }]);
   assert.equal(component.addedFiles.nativeOwnWork, false);
   assert.equal(describe.importedFileMarking.scan, 'unscanned');
   assert.equal((await call(first, 'material_add_sek', { operationId: 'bad' })).workspace, created.workspace.ref);
@@ -62,6 +64,11 @@ test('family imports retain unscanned receipts across real stdio restart and ord
     content: bytes.toString('base64'), mediaType: 'application/octet-stream' };
   const saved = await call(first, 'material_add_sek', request);
   assert.equal(saved.ok, true);
+  const checks = addReceiptChecks(describe);
+  checks.observeConfirmation(saved.receipt, request);
+  assert.deepEqual(saved.receipt.changes, { mediaType: request.mediaType });
+  assert.equal(validAddReceipt(saved.receipt, describe, request, true).valid, true);
+  assert.equal(checks.validReceipt(saved.receipt, request).valid, true);
   const native = await call(first, 'own_work_list', { workspaceId: created.workspace.ref });
   assert.deepEqual(native.documents, []);
   await first.close();
@@ -72,9 +79,11 @@ test('family imports retain unscanned receipts across real stdio restart and ord
   assert.notEqual(production.instance, firstStarted.instance);
   const replay = await call(second, 'material_add_sek', request);
   assert.deepEqual(replay.receipt, saved.receipt);
+  assert.equal(checks.validReceipt(replay.receipt).valid, true);
   assert.equal(replay.instance, production.instance);
   const looked = await call(second, 'operation_lookup_sek', { operationId: request.operationId });
   assert.deepEqual(looked.receipt, saved.receipt);
+  assert.equal(checks.validLookupReply(looked).valid, true);
   assert.equal(looked.receipt.scan, 'unscanned');
   const read = await call(second, 'file_read_sek', { ref: saved.receipt.ref });
   assert.deepEqual(Buffer.from(read.content, read.encoding === 'base64' ? 'base64' : 'utf8'), bytes);

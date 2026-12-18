@@ -81,6 +81,8 @@ test("authored text review over real SDK stdio delivers exact complete companion
   }));
   const tools = (await client.listTools()).tools;
   assert.deepEqual(tools.map((tool) => tool.name), ["support_discover", "support_prepare", "method_read_sek"]);
+  for (const name of ['next_step_sek', 'ai_requests_read_sek', 'memos_read_sek', 'memo_add_sek', 'ai_request_done_sek', 'ai_request_drop_sek'])
+    assert.equal((await client.callTool({ name, arguments: {} })).isError, true);
   assert.deepEqual(tools[0].inputSchema.properties, {});
   assert.deepEqual(Object.keys(tools[1].inputSchema.properties), ["id", "releaseIdentity", "course"]);
   assert.deepEqual(tools[1].inputSchema.required, ["id", "releaseIdentity"]);

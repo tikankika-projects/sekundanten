@@ -106,6 +106,7 @@ test('unchanged bytes, derived names and unscanned receipts survive replay, rest
   const saved = await f.add.add(req);
   assert.equal(saved.ok, true);
   assert.equal(saved.receipt.scan, 'unscanned');
+  assert.deepEqual(saved.receipt.changes, { mediaType: 'text/plain' });
   assert.equal(saved.message, 'Grindvakten är inte igång. Filer genomsöks inte efter personuppgifter innan de läggs in.');
   assert.equal(Object.hasOwn(saved, 'personTexts'), false);
   assert.equal(Object.hasOwn(JSON.parse(await readFile(join(f.root, '_system/own-work/material', `${req.operationId}.json`), 'utf8')), 'runProfile'), false);
@@ -128,11 +129,88 @@ test('unchanged bytes, derived names and unscanned receipts survive replay, rest
     assert.equal(text.includes('RXhhbXBsZQo='), false);
   }
 });
+test('historical confirmed receipts replay and look up verbatim without backfilling stored type', async t => {
+  const f = await fixture(t), req = request();
+  await f.add.add(req);
+  const path = join(f.root, '_system/own-work/material', `${req.operationId}.json`);
+  const record = JSON.parse(await readFile(path));
+  delete record.confirmationVersion;
+  delete record.digestVersion;
+  delete record.receipt.changes;
+  const before = JSON.stringify(record);
+  await writeFile(path, before);
+  const restarted = new MaterialAdd({ ...f.options, instance: 'restarted' });
+  for (const add of [f.add, restarted]) {
+    assert.deepEqual((await add.add(req)).receipt, record.receipt);
+    assert.deepEqual((await add.lookup({ operationId: req.operationId })).receipt, record.receipt);
+  }
+  assert.equal(await readFile(path, 'utf8'), before);
+});
+
+for (const pending of [false, true]) test(`pre-encoding-upgrade base64 records replay with their original digest: pending ${pending}`, async t => {
+  const f = await fixture(t), req = request({ encoding: 'base64', 'x-fixture': true,
+    source: { kind: 'excerpt', note: 'Fabricated source note' } });
+  const first = pending ? new MaterialAdd({ ...f.options, fault: phase => { if (phase === 'published') throw Error('Fabricated interruption'); } }) : f.add;
+  await first.add(req);
+  const path = join(f.root, '_system/own-work/material', `${req.operationId}.json`);
+  const record = JSON.parse(await readFile(path));
+  // The earlier digest treated explicit encoding as an ignored extension member.
+  const preimage = '{"changes":{"mediaType":"text/plain","sha256":"' + hash(Buffer.from(req.content, 'base64')) +
+    '","source":{"kind":"excerpt","note":"Fabricated source note"}},"expectedRevision":null,"extensions":{"encoding":"base64","x-fixture":true},' +
+    '"target":{"add":{"name":"Example.txt","under":' + JSON.stringify(under) + '}}}';
+  record.requestDigest = hash(preimage);
+  delete record.confirmationVersion; delete record.digestVersion;
+  if (record.receipt) { record.receipt.requestDigest = record.requestDigest; delete record.receipt.changes; }
+  const before = JSON.stringify(record); await writeFile(path, before);
+  const restarted = new MaterialAdd({ ...f.options, instance: 'restarted' });
+  const saved = await restarted.add(req);
+  assert.equal(saved.receipt?.outcome, 'confirmed');
+  assert.equal(saved.receipt.requestDigest, record.requestDigest);
+  if (pending) assert.deepEqual(saved.receipt.changes, { mediaType: 'text/plain' });
+  else { assert.deepEqual(saved.receipt, record.receipt); assert.equal(await readFile(path, 'utf8'), before); }
+  for (const service of [restarted, new MaterialAdd(f.options)]) {
+    assert.deepEqual((await service.add(req)).receipt, saved.receipt);
+    assert.deepEqual((await service.lookup({ operationId: req.operationId })).receipt, saved.receipt);
+    for (const change of [{ content: '' }, { mediaType: 'text/markdown' }, { 'x-fixture': false },
+      { source: { kind: 'excerpt', note: 'Changed fabricated note' } }])
+      assert.equal((await service.add({ ...req, ...change })).code, 'OPERATION_MISMATCH');
+  }
+  const versioned = JSON.parse(await readFile(path)); versioned.digestVersion = 1;
+  await writeFile(path, JSON.stringify(versioned));
+  assert.equal((await restarted.add(req)).code, 'OPERATION_MISMATCH', 'New digest records never use the legacy match');
+});
+
+test('stored-type confirmation provenance rejects damaged receipts without changing the record', async t => {
+  const f = await fixture(t), req = request();
+  await f.add.add(req);
+  const path = join(f.root, '_system/own-work/material', `${req.operationId}.json`);
+  const original = JSON.parse(await readFile(path));
+  for (const damage of [
+    record => { delete record.receipt.changes; },
+    record => { record.receipt.changes = null; },
+    record => { record.receipt.changes.note = 'Fabricated note'; },
+    record => { record.receipt.changes.mediaType = 'Text/Plain'; },
+    record => { record.receipt.changes.mediaType = 'text/plain; charset=utf-8'; },
+    record => { record.receipt.changes.mediaType = 'text/markdown'; },
+    record => { delete record.confirmationVersion; },
+    record => { record.confirmationVersion = 2; },
+    record => { record.receipt.outcome = 'refused'; },
+    record => { record.receipt.outcome = 'unknown'; },
+    record => { record.receipt = null; },
+  ]) {
+    const record = structuredClone(original); damage(record);
+    const before = JSON.stringify(record); await writeFile(path, before);
+    assert.equal((await f.add.lookup({ operationId: req.operationId })).code, 'UNREADABLE_OPERATION');
+    assert.equal(await readFile(path, 'utf8'), before);
+  }
+});
+
 test('validation is pre-record; an absent gate permits format checks; admission and protected structure fail closed', async t => {
   const f = await fixture(t), production = new MaterialAdd({ ...f.options });
   const req = request({ mediaType: 'application/x-fabricated' });
   const refused = await production.add(req);
   assert.equal(refused.code, 'UNSUPPORTED_FORMAT');
+  assert.equal(Object.hasOwn(refused.receipt, 'changes'), false);
   assert.deepEqual((await production.lookup({ operationId: req.operationId })).receipt, refused.receipt);
   assert.equal((await f.add.add(request({ mediaType: 'application/x-fabricated' }))).code, 'UNSUPPORTED_FORMAT');
   for (const invalid of [{ source: {} }, { source: { kind: 'OWN' } }, { source: { kind: 'own', note: 1 } }, { content: '***' }, { name: '_private.txt' }, { operationId: 'INVALID' }]) {
@@ -156,12 +234,15 @@ test('pending evidence stays unknown; replay confirms only matching published by
   const initial = JSON.parse(await readFile(join(f.root, '_system/own-work/material', `${req.operationId}.json`), 'utf8'));
   await writeFile(join(f.root, 'Eget material', initial.plan.name), Buffer.from(req.content, 'base64'));
   const settled = await f.add.add(req); assert.equal(settled.ok, true);
+  assert.deepEqual(settled.receipt.changes, { mediaType: 'text/plain' });
+  assert.equal(JSON.parse(await readFile(join(f.root, '_system/own-work/material', `${req.operationId}.json`))).confirmationVersion, 1);
   const driftReq = request();
   assert.equal((await interrupted.add(driftReq)).code, 'UNKNOWN');
   const recordPath = join(f.root, '_system/own-work/material', `${driftReq.operationId}.json`);
   const record = JSON.parse(await readFile(recordPath, 'utf8'));
   await writeFile(join(f.root, 'Eget material', record.plan.name), 'Other fabricated bytes');
   const drift = await f.add.add(driftReq);
+  assert.equal(Object.hasOwn(drift.receipt, 'changes'), false);
   assert.equal(drift.code, 'OPERATION_DRIFT'); assert.equal(drift.effect, 'unknown');
   const retained = JSON.parse(await readFile(recordPath));
   assert.deepEqual(retained.plan, record.plan); assert.equal(retained.receipt.outcome, 'unknown');
@@ -299,12 +380,14 @@ test('legacy pending evidence settles without a profile match and preserves its 
   const recordPath = join(f.root, '_system/own-work/material', `${req.operationId}.json`);
   const record = JSON.parse(await readFile(recordPath, 'utf8'));
   delete record.plan.sidecar; // This fixture represents a pending import made before sidecars.
+  delete record.plan.mediaType;
   record.runProfile = { mode: 'developer', gate: 'bypassed', dataClass: 'fabricated' };
   await writeFile(recordPath, JSON.stringify(record));
   await writeFile(join(f.root, 'Eget material', record.plan.name), Buffer.from(req.content, 'base64'));
   const restarted = new MaterialAdd({ ...f.options, instance: 'restarted' });
   const settled = await restarted.add(req);
   assert.equal(settled.ok, true);
+  assert.deepEqual(settled.receipt.changes, { mediaType: 'text/plain' });
   assert.equal(settled.receipt.scan, 'unscanned');
   assert.deepEqual((await f.add.add(req)).receipt, settled.receipt);
   assert.deepEqual((await restarted.lookup({ operationId: req.operationId })).receipt, settled.receipt);
@@ -753,6 +836,7 @@ test('first publication collision refuses without changing the existing file or 
   const reply = await racing.add(req);
   assert.equal(reply.ok, false); assert.equal(reply.effect, 'none'); assert.equal(reply.code, 'NOT_WRITABLE');
   assert.equal(reply.receipt.outcome, 'refused');
+  assert.equal(Object.hasOwn(reply.receipt, 'changes'), false);
   assert.equal(await readFile(join(f.root, 'Eget material', req.name), 'utf8'), 'Fabricated existing bytes');
   assert.deepEqual((await f.add.add(req)).receipt, reply.receipt);
   await assert.rejects(readFile(join(f.root, '_system/logs/events.jsonl')), { code: 'ENOENT' });
@@ -867,4 +951,98 @@ for (const [name, mediaType, bytes] of [
   const reply = await f.add.add(request({ name, mediaType, content: bytes.toString('base64') }));
   assert.equal(reply.ok, true);
   assert.deepEqual(await readFile(join(f.root, 'Eget material', name)), bytes);
+});
+
+for (const [mediaType, name] of [['text/plain', 'Constructed.txt'], ['text/markdown', 'Constructed.md'], ['application/json', 'Constructed.json'], ['application/xml', 'Constructed.xml'], ['application/yaml', 'Constructed.yaml']]) {
+  test(`UTF-8 add preserves exact bytes and encoding-independent replay for ${mediaType}`, async t => {
+    const f = await fixture(t), content = '\uFEFF  Constructed å e\u0301 😀\r\nLast line without a newline  ';
+    const req = request({ name, mediaType, encoding: 'utf-8', content, source: { kind: 'excerpt', note: 'Constructed source note' } });
+    const bytes = Buffer.from(content), base64 = { ...req, encoding: 'base64', content: bytes.toString('base64') };
+    const implicit = { ...base64 }; delete implicit.encoding;
+    assert.equal(addDigest(req), addDigest(base64)); assert.equal(addDigest(req), addDigest(implicit));
+    const saved = await f.add.add(req); assert.equal(saved.receipt?.outcome, 'confirmed');
+    assert.deepEqual(await readFile(join(f.root, 'Eget material', saved.receipt.name)), bytes);
+    for (const replay of [base64, implicit]) assert.deepEqual((await new MaterialAdd(f.options).add(replay)).receipt, saved.receipt);
+    assert.deepEqual((await new MaterialAdd(f.options).lookup({ operationId: req.operationId })).receipt, saved.receipt);
+    assert.notEqual(addDigest(req), addDigest({ ...req, source: { ...req.source, note: 'Another constructed source note' } }));
+    assert.notEqual(addDigest(req), addDigest({ ...req, extra: true }));
+  });
+}
+for (const extra of [{ encoding: 'utf-16' }, { encoding: null }, { content: 3 },
+  { encoding: 'utf-8', content: '\ud800' }, { encoding: 'utf-8', content: '\udfff' },
+  { encoding: 'utf-8', content: 'Constructed bytes', mediaType: 'image/png' },
+  { encoding: 'utf-8', content: 'Constructed bytes', mediaType: 'application/octet-stream' }]) {
+  test(`invalid add text encoding refuses before any record: ${JSON.stringify(extra)}`, async t => {
+    const f = await fixture(t), reply = await f.add.add(request(extra));
+    assert.equal(reply.code, 'INVALID_INPUT'); assert.equal(reply.effect, 'none');
+    await assert.rejects(readdir(join(f.root, '_system/own-work/material')), { code: 'ENOENT' });
+    assert.deepEqual(await readdir(join(f.root, 'Eget material')), []);
+  });
+}
+test('UTF-8 add enforces the decoded byte limit and base64 still preserves invalid UTF-8 bytes', async t => {
+  const f = await fixture(t);
+  for (const content of ['å'.repeat(524289), 'a'.repeat(1048577)]) {
+    const refused = await f.add.add(request({ encoding: 'utf-8', content }));
+    assert.equal(refused.code, 'TOO_LARGE');
+    assert.equal(refused.effect, 'none');
+    await assert.rejects(readdir(join(f.root, '_system/own-work/material')), { code: 'ENOENT' });
+  }
+  assert.deepEqual(await readdir(join(f.root, 'Eget material')), []);
+  const bytes = Buffer.from([0xff, 0x80, 0xc0]);
+  const saved = await f.add.add(request({ content: bytes.toString('base64') }));
+  assert.equal(saved.receipt?.outcome, 'confirmed');
+  assert.deepEqual(await readFile(join(f.root, 'Eget material', saved.receipt.name)), bytes);
+});
+
+for (const [name, content] of [['Constructed.txt', '  Fabricated å\r\nLast line  '], ['Constructed.md', '# Fabricated\n'], ['Constructed.json', '{"fabricated":true}'], ['Constructed.yml', 'fabricated: true\n']]) {
+  test(`omitted mediaType derives text from ${name} without replacing the sent digest`, async t => {
+    const f = await fixture(t), req = request({ name, content, encoding: 'utf-8' }); delete req.mediaType;
+    const bytes = Buffer.from(content), digest = hash('{"changes":{"mediaType":null,"sha256":"' + hash(bytes) + '","source":null},"expectedRevision":null,"target":{"add":{"name":' + JSON.stringify(name) + ',"under":' + JSON.stringify(under) + '}}}');
+    assert.equal(addDigest(req), digest);
+    const saved = await f.add.add(req); assert.equal(saved.receipt?.outcome, 'confirmed');
+    assert.deepEqual(await readFile(join(f.root, 'Eget material', saved.receipt.name)), bytes);
+    const restarted = new MaterialAdd(f.options);
+    assert.deepEqual((await restarted.add({ ...req, encoding: 'base64', content: bytes.toString('base64') })).receipt, saved.receipt);
+    assert.equal((await restarted.add({ ...req, mediaType: 'text/plain' })).code, 'OPERATION_MISMATCH');
+    assert.deepEqual((await restarted.lookup({ operationId: req.operationId })).receipt, saved.receipt);
+  });
+}
+for (const [name, bytes, encoding] of [
+  ['Constructed.unknown', Buffer.from('Fabricated text')],
+  ['Constructed.txt', Buffer.from([0xff])],
+  ['Constructed.txt', Buffer.from('89504e470d0a1a0a', 'hex')],
+  ['Constructed.pdf', Buffer.from('%PDF-1.7\n'), 'utf-8'],
+  ['Constructed.bin', Buffer.from('Fabricated opaque bytes'), 'utf-8'],
+]) test(`undecidable or non-text UTF-8 mediaType refuses before recording: ${name}/${encoding ?? 'base64'}`, async t => {
+  const f = await fixture(t), req = request({ name, content: bytes.toString(encoding === 'utf-8' ? 'utf8' : 'base64'), ...(encoding ? { encoding } : {}) }); delete req.mediaType;
+  const reply = await f.add.add(req);
+  assert.equal(reply.code, 'INVALID_INPUT'); assert.equal(reply.effect, 'none');
+  assert.deepEqual(reply.reason.detail, { fields: ['mediaType'] });
+  await assert.rejects(readdir(join(f.root, '_system/own-work/material')), { code: 'ENOENT' });
+  assert.deepEqual(await readdir(join(f.root, 'Eget material')), []);
+});
+test('omitted binary mediaType derives from exact signatures and keeps outside-list refusals recorded', async t => {
+  const f = await fixture(t), bytes = Buffer.from('89504e470d0a1a0a', 'hex');
+  const req = request({ name: 'Constructed.png', content: bytes.toString('base64') }); delete req.mediaType;
+  const saved = await f.add.add(req); assert.equal(saved.receipt?.outcome, 'confirmed');
+  const record = JSON.parse(await readFile(join(f.root, '_system/own-work/material', req.operationId + '.json'), 'utf8'));
+  assert.equal(record.plan.mediaType, 'image/png');
+  assert.deepEqual(saved.receipt.changes, { mediaType: 'image/png' });
+  assert.deepEqual(await readFile(join(f.root, 'Eget material', saved.receipt.name)), bytes);
+  const outside = { ...req, operationId: randomUUID(), name: 'Constructed.webp', content: Buffer.from('RIFF0000WEBP').toString('base64') };
+  const refused = await f.add.add(outside); assert.equal(refused.code, 'UNSUPPORTED_FORMAT'); assert.equal(refused.receipt.outcome, 'refused');
+  assert.deepEqual((await new MaterialAdd(f.options).lookup({ operationId: outside.operationId })).receipt, refused.receipt);
+  const explicit = await f.add.add({ ...req, operationId: randomUUID(), mediaType: 'text/plain' });
+  assert.equal(explicit.receipt?.outcome, 'confirmed', 'A supplied type retains its existing treatment');
+});
+
+test('media-type signatures compare exact bytes without clearing their high bits', async t => {
+  const f = await fixture(t);
+  for (const [name, text] of [['Constructed.pdf', '%PDF-'], ['Constructed.webp', 'RIFF0000WEBP']]) {
+    const bytes = Buffer.from(text).map(byte => byte | 0x80);
+    const req = request({ name, content: bytes.toString('base64') }); delete req.mediaType;
+    const refused = await f.add.add(req);
+    assert.equal(refused.code, 'INVALID_INPUT'); assert.deepEqual(refused.reason.detail, { fields: ['mediaType'] });
+    await assert.rejects(readFile(join(f.root, '_system/own-work/material', req.operationId + '.json')), { code: 'ENOENT' });
+  }
 });

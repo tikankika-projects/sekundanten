@@ -1,3 +1,5 @@
+import { expectedActionForm } from './field-labels.mjs';
+import { boxStorage } from '../dist/notes-texts.js';
 import { testTime } from './time.mjs';
 import { cleanupAfterTest } from './helpers.mjs';
 import { z } from 'zod';
@@ -47,6 +49,75 @@ const call = async (sdk, name, args = {}) => {
   const reply = await sdk.callTool({ name, arguments: args });
   return methodTools.includes(name) ? methodReply(reply) : reply.structuredContent;
 };
+
+for (const mode of ['local', 'box']) test(`shell ${mode} file views retain text and binary bytes with whole-file revisions`, async t => {
+  const f = await fixture(t), local = await f.connect();
+  await yes(local, { root: f.allowed });
+  const created = await yes(local, { location: join(f.allowed, 'Selected') });
+  const shell = await f.connect(mode, undefined, undefined, undefined, 'shell');
+  const client = mode === 'local' ? local : await f.connect(mode);
+  for (const [name, bytes, format] of [
+    ['empty.txt', Buffer.alloc(0), 'text'],
+    ['plain.txt', Buffer.from('\ufeffFabricated <script>inert</script>\r\n'), 'text'],
+    ['plain.json', Buffer.from('{"fabricated":true}\r\n'), 'text'],
+    ['ordinary.md', Buffer.from('# Fabricated\n![Inert](https://invalid.example/image)\n'), 'markdown'],
+    ['opaque.bin', Buffer.from([0, 0xff, 0x41]), 'application/octet-stream'],
+    ['invalid.txt', Buffer.from([0xff, 0xfe, 0x41]), 'text/plain'],
+    ['inert.svg', Buffer.from('<svg onload="inert"/>'), 'text/plain'],
+    ['inert.html', Buffer.from('<script>inert</script>'), 'text/plain'],
+  ]) {
+    await writeFile(join(created.workspace.path, name), bytes);
+    const ref = workspaceReadRef(name), revision = createHash('sha256').update(bytes).digest('hex');
+    for (const tool of ['file_read_sek', 'workspace_file_sek']) {
+      const read = await call(shell, tool, { ref });
+      assert.equal(read.ok, true);
+      assert.equal(read.revision, revision); assert.equal(read.sha256, revision);
+      assert.equal(read.format, format);
+      assert.equal(read.personView.initialView, 'document');
+      const handOff = mode === 'box' ? { handOff: { action: 'ai-request.add', textInput: 'text' } } : {};
+      if (['text', 'markdown'].includes(format)) {
+        assert.deepEqual(read.personView.document, { field: '/content', format, view: format === 'markdown' ? 'rendered' : 'source', ...handOff });
+        assert.equal(read.content, bytes.toString('utf8').replace(/^\ufeff/, ''));
+      } else {
+        assert.deepEqual(read.personView.document, { propertiesField: '/properties', ...handOff });
+        assert.deepEqual(read.properties, [
+          { label: { sv: 'Filnamn', en: 'File name' }, value: name },
+          { label: { sv: 'Filtyp', en: 'File type' }, value: read.mediaType },
+          { label: { sv: 'Storlek', en: 'Size' }, value: bytes.length, type: 'number' },
+        ]);
+        assert.equal(read.content, read.encoding === 'base64' ? bytes.toString('base64') : bytes.toString('utf8'));
+      }
+      const ordinary = await call(client, tool, { ref });
+      assert.equal(ordinary.revision, revision);
+      assert.equal(Object.hasOwn(ordinary.personView, 'document'), false);
+      const range = { offset: 0, length: Math.min(1, bytes.length) };
+      const partial = await call(shell, tool, { ref, range });
+      assert.equal(partial.revision, revision); assert.deepEqual(partial.range, range);
+      assert.equal(partial.personView.initialView, 'document');
+      if (bytes.length > 1) {
+        assert.equal(partial.personView.firstSentence, '/rangeNotice');
+        assert.match(partial.rangeNotice.en, /Only part of the file is shown/);
+        assert.ok(partial.rangeNotice.sv.length > 0);
+      }
+      assert.equal(Object.hasOwn(partial, 'body'), false);
+    }
+    assert.deepEqual(await readFile(join(created.workspace.path, name)), bytes);
+  }
+  const large = Buffer.alloc(16 * 1024 * 1024, 0x61), name = 'large.txt';
+  await writeFile(join(created.workspace.path, name), large);
+  const revision = createHash('sha256').update(large).digest('hex');
+  for (const tool of ['file_read_sek', 'workspace_file_sek']) {
+    const partial = await call(shell, tool, { ref: workspaceReadRef(name), range: { offset: 1, length: 2 } });
+    assert.equal(partial.revision, revision); assert.equal(partial.content, 'aa');
+  }
+  await writeFile(join(created.workspace.path, name), Buffer.concat([large, Buffer.from('b')]));
+  const unavailable = await call(shell, 'file_read_sek', { ref: workspaceReadRef(name), range: { offset: 0, length: 1 } });
+  assert.equal(unavailable.revision, null);
+  assert.equal(unavailable.revisionUnavailable.reason, 'HASH_LIMIT');
+  assert.equal(unavailable.personView.firstSentence, mode === 'box' ? '/handOffUnavailable/personTexts' : '/revisionUnavailable/personTexts');
+  assert.ok(unavailable.revisionUnavailable.personTexts.en);
+  assert.equal(Object.hasOwn(unavailable.personView, 'document'), false);
+});
 async function observedWorkspace(sdk) {
   const kind = connectionKinds.get(sdk);
   return kind.mode === 'box' || kind.route === 'shell'
@@ -66,10 +137,11 @@ test('one native local session chooses root and workspace; the read-only box fol
     for (const hint of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'])
       assert.equal(typeof tool.annotations?.[hint], 'boolean', `${tool.name}.${hint}`);
     assert.equal(tool.annotations.openWorldHint, false, tool.name);
-    assert.equal(tool.annotations.destructiveHint, tool.name === 'own_work_commit', tool.name);
+    assert.equal(tool.annotations.destructiveHint, ['own_work_commit', 'usage_export_sek', 'ai_request_done_sek', 'ai_request_drop_sek'].includes(tool.name), tool.name);
+    if (['own_work_create', 'memo_add_sek'].includes(tool.name)) assert.match(tool.description, /Never replaces an existing file\./);
     const delivery = ['support_discover', 'support_prepare', 'method_read_sek'].includes(tool.name);
     const writes = ['init_workspace_sek', 'upgrade_workspace_sek', 'init_context_sek', 'init_course', 'material_add_sek',
-      'own_work_create', 'course_folder_create', 'own_work_commit', 'own_work_operation_recover', 'usage_export_sek'].includes(tool.name);
+      'own_work_create', 'course_folder_create', 'own_work_commit', 'own_work_operation_recover', 'usage_export_sek', 'memo_add_sek', 'ai_request_done_sek', 'ai_request_drop_sek', 'operation_lookup_sek'].includes(tool.name);
     assert.equal(tool.annotations.readOnlyHint, !delivery && !writes, tool.name);
     assert.equal(tool.annotations.idempotentHint, !delivery && tool.name !== 'usage_export_sek', tool.name);
   }
@@ -98,17 +170,17 @@ test('one native local session chooses root and workspace; the read-only box fol
   assert.equal(before.contractVersion, created.contractVersion);
   const described = await call(observer, 'describe_workspace_sek');
   assert.equal(described.workspace, created.workspace.ref);
-  assert.deepEqual(described.scopes, [...created.scopes.map(scope => ({ ...scope, operations: scope.operations.filter(operation => !['init_workspace_sek', 'upgrade_workspace_sek', 'init_context_sek', 'init_course'].includes(operation.name)), listing: described.scopes[0].listing, actions: [] })), { ref: 'scope:methods', kind: 'methods',
-    operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', inputSchema: z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }) }] }]);
+  assert.deepEqual(described.scopes, [...created.scopes.map(scope => ({ ...scope, label: { sv: 'Studiemappen', en: 'Study folder' }, operations: scope.operations.filter(operation => !['init_workspace_sek', 'upgrade_workspace_sek', 'init_context_sek', 'init_course'].includes(operation.name)), listing: described.scopes[0].listing, actions: [] })), { ref: 'scope:methods', kind: 'methods', label: { sv: 'Teori', en: 'Theory' },
+    operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', ...expectedActionForm(z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }), 'method_read_sek') }] }]);
   assert.equal(created.instance, clientBefore.instance);
   assert.equal((await call(local, 'support_discover')).instance, clientBefore.instance);
   assert.equal((await call(local, 'own_work_describe')).instance, clientBefore.instance);
   const box = await f.connect('box');
   for (const tool of (await box.listTools()).tools)
-    assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual((await box.listTools()).tools.map(tool => tool.name), ['describe_workspace_sek', 'workspace_tree_sek', 'file_read_sek', 'workspace_file_sek']);
+    assert.deepEqual(tool.annotations, { readOnlyHint: ![...methodTools, 'ai_request_done_sek', 'ai_request_drop_sek', 'operation_lookup_sek'].includes(tool.name), destructiveHint: ['ai_request_done_sek', 'ai_request_drop_sek'].includes(tool.name), idempotentHint: !methodTools.includes(tool.name), openWorldHint: false });
+  assert.deepEqual((await box.listTools()).tools.map(tool => tool.name), [...methodTools, 'ai_request_done_sek', 'ai_request_drop_sek', 'memos_read_sek', 'ai_requests_read_sek', 'next_step_sek', 'describe_workspace_sek', 'operation_lookup_sek', 'workspace_tree_sek', 'file_read_sek', 'workspace_file_sek']);
   const boxDescription = await call(box, 'describe_workspace_sek');
-  assert.equal(boxDescription.readOnly, true);
+  assert.equal(boxDescription.readOnly, false);
   assert.equal(boxDescription.cleanupAmendment, described.cleanupAmendment);
   const boxPersonTexts = structuredClone(described.personTexts);
   for (const code of ['USAGE_CHOICE_EXPIRED', 'USAGE_LOG_STOPPED', 'USAGE_REMOVAL_UNCONFIRMED', 'USAGE_UNAVAILABLE'])
@@ -170,7 +242,11 @@ WorkspaceInit.prototype.readPointer = async () => ({ ok: false, code: 'DRIVE_UNS
   for (const [name, args] of [['describe_workspace_sek', {}], ['workspace_tree_sek', {}], ['file_read_sek', { ref: workspaceReadRef('note.txt') }]]) {
     const reply = await call(sdk, name, args);
     assert.equal(reply.ok, false); assert.equal(reply.code, 'DRIVE_UNSUPPORTED');
-    assert.equal(reply.message, 'Den här typen av enhet stöds inte. Välj en mapp på datorns egen disk.');
+    assert.equal(name === 'describe_workspace_sek' ? reply.message.sv : reply.message, 'Den här typen av enhet stöds inte. Välj en mapp på datorns egen disk.');
+    if (name === 'describe_workspace_sek') {
+      assert.equal(reply.personView.firstSentence, '/message');
+      assert.equal(reply.message.en, "This kind of drive is not supported. Choose a folder on the computer's own disk.");
+    }
   }
 });
 
@@ -198,11 +274,11 @@ for (const mode of ['local', 'box']) {
     const described = await f.invoke('describe_workspace_sek');
     assert.deepEqual(described.components, [{ kind: 'methods', id: 'methods', label: 'Teori',
       scope: { ref: 'scope:methods', kind: 'methods' },
-      operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', inputSchema: z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }) }],
+      operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', ...expectedActionForm(z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }), 'method_read_sek') }],
       state: 'available', stateLabel: { sv: 'Metodstödet är tillgängligt', en: 'Method support is available' },
       presentation: ['list'], listing: { order: null }, releaseIdentity: methods.releaseIdentity, items: [] }]);
-    assert.deepEqual(described.scopes.at(-1), { ref: 'scope:methods', kind: 'methods',
-      operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', inputSchema: z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }) }] });
+    assert.deepEqual(described.scopes.at(-1), { ref: 'scope:methods', kind: 'methods', label: { sv: 'Teori', en: 'Theory' },
+      operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', ...expectedActionForm(z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }), 'method_read_sek') }] });
   });
 
   test(`R9 ${mode}: describe keeps the basis version while every read reply names the extension`, async t => {
@@ -240,8 +316,14 @@ for (const mode of ['local', 'box']) {
     assert.equal(scopes.length, 1);
     for (const scope of scopes) {
       assert.deepEqual(scope.operations.filter(operation => ['tree.list', 'file.read'].includes(operation.name)), [
-        { name: 'tree.list', kind: 'read', label: { sv: 'Visa mappar och filer', en: 'Show folders and files' }, tool: 'workspace_tree_sek', inputSchema: z.toJSONSchema(workspaceTreeToolInput, { target: 'draft-7', io: 'input' }) },
-        { name: 'file.read', kind: 'read', label: { sv: 'Läs en fil', en: 'Read a file' }, tool: 'file_read_sek', aliases: ['workspace_file_sek'], inputSchema: z.toJSONSchema(workspaceFileToolInput, { target: 'draft-7', io: 'input' }) },
+        { name: 'tree.list', kind: 'read', label: { sv: 'Visa mappar och filer', en: 'Show folders and files' }, tool: 'workspace_tree_sek', ...(mode === 'box'
+          ? { args: { scope: 'scope:workspace' }, ...expectedActionForm({
+            $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object',
+            properties: { scope: { type: 'string', title: 'Scope' } }, required: ['scope'], additionalProperties: false,
+          }, 'workspace_tree_sek') }
+          : expectedActionForm(z.toJSONSchema(workspaceTreeToolInput, { target: 'draft-7', io: 'input' }), 'workspace_tree_sek')) },
+        mode === 'box' ? { name: 'file.read', tool: 'file_read_sek', aliases: ['workspace_file_sek'] }
+          : { name: 'file.read', kind: 'read', label: { sv: 'Läs en fil', en: 'Read a file' }, tool: 'file_read_sek', aliases: ['workspace_file_sek'], ...expectedActionForm(z.toJSONSchema(workspaceFileToolInput, { target: 'draft-7', io: 'input' }), 'file_read_sek') },
       ]);
       for (const operation of scope.operations) {
         // This harness registers the read surface alone; native steps belong to the enclosing server.
@@ -259,7 +341,8 @@ for (const mode of ['local', 'box']) {
   test(`R9 ${mode}: native arguments use only family names and refuse path alternatives`, async t => {
     const f = await readSurface(t, mode);
     await f.put('note.md');
-    assert.deepEqual(Object.keys(f.definitions.get('workspace_tree_sek').inputSchema.shape).sort(), ['cursor', 'depth', 'limit', 'scope', 'under']);
+    assert.deepEqual(Object.keys(f.definitions.get('workspace_tree_sek').inputSchema.shape).sort(),
+      mode === 'box' ? ['componentId', 'cursor', 'depth', 'limit', 'scope', 'scopeRef', 'under'] : ['cursor', 'depth', 'limit', 'scope', 'under']);
     assert.ok(f.definitions.has('file_read_sek'));
     for (const tool of ['file_read_sek', 'workspace_file_sek']) {
       assert.deepEqual(Object.keys(f.definitions.get(tool).inputSchema.shape).sort(), ['range', 'ref']);
@@ -269,7 +352,16 @@ for (const mode of ['local', 'box']) {
         assert.equal(Object.hasOwn(reply, 'path'), false);
       }
     }
-    assert.equal((await f.invoke('workspace_tree_sek', { scopeRef: 'scope:workspace' })).code, 'INVALID_INPUT');
+    if (mode === 'box') {
+      const request = { scopeRef: 'scope:workspace', componentId: 'courses' };
+      const reply = await f.invoke('workspace_tree_sek', request);
+      assert.equal(reply.ok, true);
+      assert.deepEqual(reply, await f.invoke('workspace_tree_sek', {}));
+      for (const extra of [{ path: 'note.md' }, { depth: 0 }]) {
+        const refused = await f.invoke('workspace_tree_sek', { ...request, ...extra });
+        assert.equal(refused.code, 'INVALID_INPUT'); assert.equal(refused.effect, 'none');
+      }
+    } else assert.equal((await f.invoke('workspace_tree_sek', { scopeRef: 'scope:workspace' })).code, 'INVALID_INPUT');
   });
 
   test(`R9 ${mode}: housekeeping and internal entries are withheld on every read route`, async t => {
@@ -510,7 +602,7 @@ test('R9 refresh preserves a session choice when an unchanged OK pointer names a
   await rm(join(f.root, 'state', createHash('sha256').update(f.allowed).digest('hex')));
   for (const sdk of [local, box]) {
     assert.equal(await observedWorkspace(sdk), null);
-    if (sdk === box) assert.equal((await call(box, 'describe_workspace_sek')).readOnly, true);
+    if (sdk === box) assert.equal((await call(box, 'describe_workspace_sek')).readOnly, false);
     else {
       const start = await call(sdk, 'sekundanten_start');
       assert.equal(start.tools.init_workspace_sek, 'available');
@@ -587,7 +679,7 @@ test('R9 overlapping native refreshes share one pointer read and leave a consist
   assert.equal((await call(local, 'workspace_tree_sek')).workspace.ref, c.workspace.ref);
 });
 
-for (const refusal of ['POINTER_MISSING', 'POINTER_INVALID', 'POINTER_TARGET_MISSING']) {
+for (const refusal of ['POINTER_MISSING', 'POINTER_INVALID']) {
   for (const followed of [false, true]) {
     test(`R9 refresh preserves a session choice after unchanged ${refusal}, previously followed: ${followed}`, async t => {
       const f = await fixture(t), desktop = await f.connect();
@@ -602,9 +694,7 @@ for (const refusal of ['POINTER_MISSING', 'POINTER_INVALID', 'POINTER_TARGET_MIS
         assert.equal((await call(local, 'sekundanten_start')).workspaceRef, b.workspace.ref);
       }
       if (refusal === 'POINTER_MISSING') await rm(pointer);
-      else if (refusal === 'POINTER_INVALID') await writeFile(pointer, '../outside');
-      // Keep displaced folders until fixture cleanup closes every client, including a followed session's logger.
-      else await rename(b.workspace.path, b.workspace.path + '-displaced');
+      else await writeFile(pointer, '../outside');
       local ??= await f.connect();
       assert.equal((await call(local, 'sekundanten_start')).workspaceRef, null);
       const recognised = await call(local, 'init_workspace_sek', { location: a.workspace.path });
@@ -636,6 +726,50 @@ for (const refusal of ['POINTER_MISSING', 'POINTER_INVALID', 'POINTER_TARGET_MIS
       }
     });
   }
+}
+
+for (const followed of [false, true]) {
+  test(`C43 a missing recorded target requires a fresh yes, previously followed: ${followed}`, async t => {
+    const f = await fixture(t), desktop = await f.connect();
+    await yes(desktop, { root: f.allowed });
+    const a = await yes(desktop, { location: join(f.allowed, 'A') });
+    await writeFile(join(a.workspace.path, 'note.md'), 'Fabricated recovered choice.');
+    const b = await yes(desktop, { location: join(f.allowed, 'B') });
+    const pointer = join(f.root, 'state', createHash('sha256').update(f.allowed).digest('hex'));
+    let local;
+    if (followed) {
+      local = await f.connect();
+      assert.equal((await call(local, 'sekundanten_start')).workspaceRef, b.workspace.ref);
+    }
+    // Keep the displaced folder until every client's pending logger has closed.
+    await rename(b.workspace.path, b.workspace.path + '-displaced');
+    const recorded = await readFile(pointer);
+    local ??= await f.connect();
+    assert.equal((await call(local, 'sekundanten_start')).workspaceRef, null);
+    const question = await call(local, 'init_workspace_sek', { location: a.workspace.path });
+    assert.equal(question.ok, false);
+    assert.equal(question.code, 'NEEDS_CONFIRMATION');
+    assert.equal((await call(local, 'workspace_tree_sek')).code, 'NOT_INITIALISED');
+    assert.equal((await call(local, 'init_workspace_sek', { location: a.workspace.path, confirm: true })).code, 'CONFIRMATION_TOKEN_REQUIRED');
+    assert.deepEqual(await readFile(pointer), recorded);
+    const recovered = await call(local, 'init_workspace_sek', { location: a.workspace.path, confirm: question.confirmation.token });
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.alreadyInitialised, true);
+    assert.equal(recovered.pointer, 'written');
+    assert.equal((await call(local, 'sekundanten_start')).workspaceRef, a.workspace.ref);
+    assert.equal((await call(local, 'workspace_tree_sek')).ok, true);
+    assert.equal((await call(local, 'file_read_sek', { ref: workspaceReadRef('note.md') })).content, 'Fabricated recovered choice.');
+    assert.equal((await call(local, 'own_work_create', { operationId: randomUUID(), title: 'Chosen', text: 'Fabricated.' })).ok, true);
+    const box = await f.connect('box');
+    assert.equal((await call(box, 'describe_workspace_sek')).workspace, a.workspace.ref);
+    const c = await yes(desktop, { location: join(f.allowed, 'C') });
+    for (const sdk of [local, box]) assert.equal(await observedWorkspace(sdk), c.workspace.ref);
+    await rm(pointer);
+    for (const sdk of [local, box]) {
+      assert.equal(await observedWorkspace(sdk), null);
+      assert.equal((await call(sdk, 'workspace_tree_sek')).code, 'NOT_FOUND');
+    }
+  });
 }
 
 for (const selection of ['not-written', 'declined remember', 'preset']) {
@@ -673,10 +807,10 @@ for (const mode of ['local', 'box']) test(`the ${mode} opening notice is brief a
   const base = 'Det här är en testversion av Sekundanten. Den kan ändras och innehålla fel.';
   const files = 'Om AI:n inte har hela filen oförändrad lägger du den själv i Osorterat.';
   const notice = mode === 'box' ? base : `${base} ${files}`;
-  const availability = mode === 'box' ? ' This connection is read-only; set-up, upgrade, context and course actions are unavailable.' : '';
+  const availability = mode === 'box' ? ` ${boxStorage.en} Set-up, upgrade, context, ordinary study-file editing and course creation are unavailable.` : '';
   assert.ok(sdk.getInstructions().endsWith(`Mention the test-version notice returned by ${mode === 'box' ? 'describe_workspace_sek' : 'sekundanten_start'} once at the start, in their announced language${mode === 'box' ? '.' : ', and state the version reported by sekundanten_start.'}${availability}`));
   const description = await call(sdk, mode === 'box' ? 'describe_workspace_sek' : 'sekundanten_start');
-  assert.equal(description.notice, notice);
+  assert.equal(mode === 'box' ? description.notice.sv : description.notice, notice);
   if (mode === 'local') {
     assert.equal((await call(sdk, 'sekundanten_start')).notice, notice);
     const tool = (await sdk.listTools()).tools.find(tool => tool.name === 'material_add_sek');

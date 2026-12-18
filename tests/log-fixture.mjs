@@ -15,7 +15,7 @@ import { createServer } from '../dist/server.js';
 import { openUsageLog } from '../dist/vendor/usage-log/src/usage-log.js';
 import { usageLogSettings } from '../dist/usage-log-settings.js';
 import { fixture, methodReply, methodTools } from './helpers.mjs';
-export async function logFixture(t, { readOnly = false, mode = 'local', legacy = false, version = 'fixture', client = 'stdio', elicitation, personLanguage, route = 'client', connectionMode = 'local-stdio', fixturePrefix } = {}) {
+export async function logFixture(t, { boxShape, readOnly = false, mode = 'local', serviceMode = 'ordinary', legacy = false, version = 'fixture', client = 'stdio', elicitation, personLanguage, route = 'client', connectionMode = 'local-stdio', fixturePrefix } = {}) {
   const f = await fixture(fixturePrefix); f.root = await realpath(f.root); cleanupAfterTest(t, () => server.close(), 'close'); cleanupAfterTest(t, () => sdk.close(), 'close'); cleanupAfterTest(t, () => rm(f.root, { recursive: true, force: true }));
   const allowed = join(await realpath(f.root), 'allowed'); await mkdir(allowed);
   const init = await WorkspaceInit.configure(process.cwd(), allowed, version, { stateDir: join(f.root, 'state'), mode });
@@ -27,7 +27,7 @@ export async function logFixture(t, { readOnly = false, mode = 'local', legacy =
   const diagnostics = new Diagnostics(f.logs);
   const usageLog = { log: await openUsageLog(usageLogSettings({ version: '0.0.0', stateDirectory: init.config.stateDir,
     logDirectory: f.logs, developerMode: 'false', mode })), ready: () => init.hasRecordedWorkspaceChoice(), endReason: 'closed' };
-  const server = createServer(catalogue, diagnostics, { name: 'sekundanten', version: 'fixture', build: 'a'.repeat(64) }, { readOnly, clientLabel: client, route, connectionMode, workspace: { init, check, context, courses } }, usageLog);
+  const server = createServer(catalogue, diagnostics, { name: 'sekundanten', version: 'fixture', build: 'a'.repeat(64) }, { ...(boxShape === undefined ? {} : { boxShape }), readOnly, serviceMode, clientLabel: client, route, connectionMode, workspace: { init, check, context, courses } }, usageLog);
   const sdk = new Client({ name: 'fabricated-log-test', version: '1' }, { capabilities: {
     ...(elicitation ? { elicitation: { form: {} } } : {}),
     ...(personLanguage ? { experimental: { 'nova-ps-extension': { personLanguage } } } : {}),

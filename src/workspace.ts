@@ -66,6 +66,13 @@ async function directory(path: string): Promise<DirectoryIdentity> {
     fail("WORKSPACE_INVALID", "Choose an existing canonical directory without links.");
   return { path: onDisk, dev: stat.dev, ino: stat.ino };
 }
+
+/** A launch preset must name the existing directory itself, without aliases. */
+export async function canonicalWorkspaceDirectory(path: string): Promise<string> {
+  if (!isAbsolute(path) || resolve(path) !== path)
+    fail('WORKSPACE_INVALID', 'Choose an absolute canonical existing workspace directory.');
+  return (await directory(path)).path;
+}
 async function regularBytes(path: string) {
   const stat = await lstat(path, { bigint: true });
   supportedIdentity(stat);
@@ -94,6 +101,7 @@ const sameLayout = (recorded: DeclaredLayout, declared: DeclaredLayout) => {
 export class Workspace {
   private bound: (DirectoryIdentity & { ref: string; markerSha256: string; markerBytes: Buffer; layout: DeclaredLayout }) | undefined;
   private bindingGeneration = 0;
+  private observedGeneration = 0;
   private pending: Promise<unknown> = Promise.resolve();
   private driveUnavailable = false;
   private saveRecords: SaveRecordAge = 'unknown';
@@ -141,6 +149,7 @@ export class Workspace {
       const saveRecords = await inspectStudyFolder(root.path, ref, this.readOptions);
       if (generation !== this.bindingGeneration) return;
       this.bound = { ...root, ref, markerSha256: sha256(bytes), markerBytes: bytes, layout: record.layout };
+      this.observedGeneration++;
       this.saveRecords = saveRecords;
       this.driveUnavailable = false;
     } catch (error) {
@@ -160,6 +169,9 @@ export class Workspace {
 
   /** Internal cache key: a verified inbox amendment also invalidates open writer stores. */
   get bindingRevision(): string | undefined { return this.bound?.markerSha256; }
+
+  /** Read snapshots distinguish every bind, amendment and unbind, including A to B to A. */
+  get readGeneration(): number { return this.observedGeneration; }
 
   /** Only the basis's single inbox-folder amendment may refresh a running binding.
    * Every other marker change retains the existing fail-closed divergence judgement.
@@ -194,6 +206,7 @@ export class Workspace {
         const record = recordSchema.parse(amended);
         if (this.bound !== bound) return;
         this.bound = { ...bound, markerSha256: sha256(bytes), markerBytes: bytes, layout: record.layout };
+        this.observedGeneration++;
       } catch (error) {
         if (unsupportedDrive(error)) { this.driveUnavailable = true; throw error; }
         /* Unknown amendments remain diverged; inspection never repairs them. */
@@ -218,7 +231,7 @@ export class Workspace {
   }
 
   /** An instance with no valid current pointer exposes no stale workspace. */
-  unbind(): void { this.bindingGeneration++; this.bound = undefined; }
+  unbind(): void { this.bindingGeneration++; this.observedGeneration++; this.bound = undefined; }
 
   /** A pointer reader retains its unsupported-drive judgement until its next read. */
   setDriveUnsupported(value: boolean): void { this.driveUnavailable = value; }

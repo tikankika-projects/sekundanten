@@ -186,7 +186,7 @@ test('frontmatter counts towards the document limit on creation and commit witho
   assert.deepEqual(await readFile(pathFor(f, saved)), bytes);
 });
 
-test('tool and shell forms pin optional statement fields, bounds and bilingual descriptions', async t => {
+test('tool and shell forms pin optional statement fields, bounds, English field descriptions and bilingual tool descriptions', async t => {
   const f = await logFixture(t); await f.initialise();
   const tools = (await f.sdk.listTools()).tools, declaration = await f.describe();
   const operations = declaration.scopes.flatMap(scope => scope.operations ?? []);
@@ -198,7 +198,8 @@ test('tool and shell forms pin optional statement fields, bounds and bilingual d
     assert.equal(form.properties.sources.maxItems, 20);
     assert.equal(form.properties.sources.items.minLength, 1); assert.equal(form.properties.sources.items.maxLength, 500);
     assert.ok(!form.required?.includes('stated')); assert.ok(!form.required?.includes('sources'));
-    assert.match(form.properties.stated.description, /AI.*conversation/); assert.match(form.properties.stated.description, /AI.*samtal/);
+    assert.match(form.properties.stated.description, /AI.*conversation/);
+    assert.doesNotMatch(form.properties.stated.description, / \/ /);
     assert.match(tool.description, /not proof/); assert.match(tool.description, /inte.*bevis/);
     assert.match(tool.description, /stated must be learner, ai, source, mixed or unknown/);
     assert.match(tool.description, /at most 99.*at most 20.*1 to 500/);

@@ -1,0 +1,1042 @@
+{
+  "version": "0.0.45",
+  "cases": [
+    {
+      "id": "operation-permanent",
+      "schemaPath": "#/$defs/action",
+      "valid": true,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": "permanent"
+      }
+    },
+    {
+      "id": "operation-recoverable",
+      "schemaPath": "#/$defs/action",
+      "valid": true,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": "recoverable"
+      }
+    },
+    {
+      "id": "invalid-deletes-soft",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": "soft"
+      }
+    },
+    {
+      "id": "invalid-deletes-boolean",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": true
+      }
+    },
+    {
+      "id": "invalid-deletes-null",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": null
+      }
+    },
+    {
+      "id": "invalid-deletes-array",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": [
+          "permanent"
+        ]
+      }
+    },
+    {
+      "id": "read-permanent",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "read",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "permanent"
+      }
+    },
+    {
+      "id": "read-recoverable",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "read",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "recoverable"
+      }
+    },
+    {
+      "id": "lookup-permanent",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "lookup",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "permanent"
+      }
+    },
+    {
+      "id": "lookup-recoverable",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "lookup",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "recoverable"
+      }
+    },
+    {
+      "id": "replay-permanent",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "replay",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "permanent"
+      }
+    },
+    {
+      "id": "replay-recoverable",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "replay",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "recoverable"
+      }
+    },
+    {
+      "id": "document-hand-off",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": true,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-missing-action",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-missing-text-input",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-extra-member",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": "wish",
+          "target": "fabricated"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-null",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": null
+      }
+    },
+    {
+      "id": "document-hand-off-array",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": []
+      }
+    },
+    {
+      "id": "document-hand-off-string",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": "save-wish"
+      }
+    },
+    {
+      "id": "document-hand-off-action-empty",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-action-blank",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": " \t\n",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-action-number",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": 1,
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-action-null",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": null,
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-textInput-empty",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": ""
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-textInput-blank",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": " \t\n"
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-textInput-number",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": 1
+        }
+      }
+    },
+    {
+      "id": "document-hand-off-textInput-null",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": null
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": true,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-missing-action",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-missing-text-input",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-extra-member",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": "wish",
+          "target": "fabricated"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-null",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": null
+      }
+    },
+    {
+      "id": "binary-hand-off-array",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": []
+      }
+    },
+    {
+      "id": "binary-hand-off-string",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": "save-wish"
+      }
+    },
+    {
+      "id": "binary-hand-off-action-empty",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-action-blank",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": " \t\n",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-action-number",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": 1,
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-action-null",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": null,
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-textInput-empty",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": ""
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-textInput-blank",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": " \t\n"
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-textInput-number",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": 1
+        }
+      }
+    },
+    {
+      "id": "binary-hand-off-textInput-null",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": null
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off",
+      "schemaPath": "#/$defs/scope",
+      "valid": true,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-missing-action",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-missing-text-input",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": "save-wish"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-extra-member",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": "wish",
+          "target": "fabricated"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-null",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": null
+      }
+    },
+    {
+      "id": "scope-hand-off-array",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": []
+      }
+    },
+    {
+      "id": "scope-hand-off-string",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": "save-wish"
+      }
+    },
+    {
+      "id": "scope-hand-off-action-empty",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": "",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-action-blank",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": " \t\n",
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-action-number",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": 1,
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-action-null",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": null,
+          "textInput": "wish"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-textInput-empty",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": ""
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-textInput-blank",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": " \t\n"
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-textInput-number",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": 1
+        }
+      }
+    },
+    {
+      "id": "scope-hand-off-textInput-null",
+      "schemaPath": "#/$defs/scope",
+      "valid": false,
+      "value": {
+        "ref": "scope:fabricated",
+        "kind": "course",
+        "handOff": {
+          "action": "save-wish",
+          "textInput": null
+        }
+      }
+    },
+    {
+      "id": "document-editor-retained",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": true,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "editAction": "save-text",
+        "editInput": "content",
+        "editFrom": "bodyField",
+        "bodyField": "/body"
+      }
+    },
+    {
+      "id": "property-display-retained",
+      "schemaPath": "#/$defs/propertyEntry",
+      "valid": true,
+      "value": {
+        "label": {
+          "en": "Fabricated topics"
+        },
+        "value": [
+          "Beta"
+        ],
+        "type": "tags",
+        "valueLabels": {
+          "Beta": {
+            "en": "Beta"
+          }
+        }
+      }
+    },
+    {
+      "id": "retired-property-editAction",
+      "schemaPath": "#/$defs/propertyEntry",
+      "valid": false,
+      "value": {
+        "label": {
+          "en": "Fabricated topic"
+        },
+        "value": "Beta",
+        "editAction": "fabricated"
+      }
+    },
+    {
+      "id": "retired-property-editInput",
+      "schemaPath": "#/$defs/propertyEntry",
+      "valid": false,
+      "value": {
+        "label": {
+          "en": "Fabricated topic"
+        },
+        "value": "Beta",
+        "editInput": "fabricated"
+      }
+    },
+    {
+      "id": "retired-property-removeAction",
+      "schemaPath": "#/$defs/propertyEntry",
+      "valid": false,
+      "value": {
+        "label": {
+          "en": "Fabricated topic"
+        },
+        "value": "Beta",
+        "removeAction": "fabricated"
+      }
+    },
+    {
+      "id": "retired-document-add-action",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "field": "/content",
+        "format": "markdown",
+        "view": "rendered",
+        "propertiesField": "/properties",
+        "addAction": {
+          "action": "add-property",
+          "nameInput": "key",
+          "valueInput": "value"
+        }
+      }
+    },
+    {
+      "id": "retired-binary-add-action",
+      "schemaPath": "#/$defs/personView/properties/document",
+      "valid": false,
+      "value": {
+        "propertiesField": "/properties",
+        "addAction": {
+          "action": "add-property",
+          "nameInput": "key",
+          "valueInput": "value"
+        }
+      }
+    }
+  ]
+}

@@ -267,6 +267,26 @@ In a connected learner folder, a confirmed `own_work_create` adds the factual Sw
 
 If import records cannot be read or validated, tree listing still lists admitted files and gives a fixed `UNREADABLE_OPERATION` warning. File reads give the same warning and use evidence record by record: a valid record still supplies its scan and media-type markings, while a file without valid markings is returned byte-for-byte as an opaque base64 attachment. If the whole journal is unreadable, no record supplies markings. No invalid record supplies fields or text. Saves and historical lookup that require that evidence refuse with `UNREADABLE_OPERATION`; unrelated files remain readable.
 
+## AI requests and memos
+
+The box shell can save an AI request about an opened ordinary file or the whole study folder, save a memo and drop an open request. The box AI-client connection reads the same bound study folder and can mark a request done or dropped. The direct local AI-client connection offers those reads and dispositions and can save memos in its connected folder. Ordinary local shell, Reader, experiments and other bridges gain no notes tools. General study-file saving, importing, set-up and course creation remain unavailable in box mode. The supplied `box` and `box-developer` placements record no new usage log; explicit box logging has a separate [notice and choice contract](../README.md#box-connections).
+
+The study-root folders are `AI-uppdrag` or `AI requests`, and `Memon` or `Memos`. The first authorised write records the language-selected names in `_system/notes/config.json`. Later language changes do not rename the folders. Reads and describe create no notes folders or private notes records. These folders are separate from a course's `notes` folder. Missing notes folders give an empty list; unsafe existing folders are refused. Their files are also visible through ordinary workspace reads.
+
+An AI request is a neutrally named timestamp-and-UUID `.md` file. Its header, between `---` lines, is JSON in the YAML-compatible subset, with `format: "sek-ai-request-1"`, `id`, `createdAt`, `state`, `target` and `provenance`. A file target holds its workspace-relative path, full raw-file SHA-256 revision and the viewed byte range, or `range: null` for a whole read. A workspace target holds the workspace reference. Provenance records the writing tool, route and client label; it does not prove a person's identity or authorship. The submitted words follow the header exactly, preserving Unicode, spaces, CR/LF and the absence of a final newline. The original file is neither copied nor changed. Partial viewing is disclosed: “Only part of the file is shown. The request records which part you saw and the file's revision. The rest of the file is not copied.”
+
+A memo is a neutrally named timestamp-and-UUID `.txt` file containing only the submitted UTF-8 words, unchanged. Its private sidecar is `_system/notes/memos/<id>.json`, with `format: "sek-memo-1"`, id, creation time, content hash and writing provenance. This sidecar is inside service metadata, separate from the visible text; it is not an adjacent `.ps.json` import sidecar. No title, heading, authorship statement or source statement is added.
+
+Requests begin `open` and can become `done` or `dropped`. A state change checks the request file's current revision and replaces only its header metadata, retaining its exact words and target. Closed requests remain stored and readable. The supplied explanation for done is: “The AI request is marked as done. Its words are kept. Marking it does not change the file it concerns.” Done records a disposition; it certifies no educational result and permits no other operation. Dropping asks: “Drop this AI request? Its words are kept, but it will no longer appear among open requests.” The alternative is “Keep open”.
+
+`next_step_sek` reads open requests oldest first, showing complete words, recorded target revision/range and evidence of a changed or missing target. It changes no state and calls no other tool. Request lists include all states; memo lists show newest saved first. Each list returns 1–100 rows, default 50, with coverage and a continuation where available. It inspects at most 1,000 candidates and reads at most 512 KiB per call, with at most 64 KiB per note. Unreadable, invalid or oversized entries are counted, never silently truncated into replacement words. Incomplete coverage does not establish that there are no open requests or that the first displayed request is globally oldest. Unknown ordinary files remain available through workspace reads.
+
+Keep the save ID when a reply is lost. Identical replay on the original route returns the retained outcome without another copy, even if a target has since changed. Changed words, target, revision, range, workspace or operation type with the same ID conflict. A fresh request about a file checks its current revision before publication; an external program can still change it after that check. `operation_lookup_sek` checks the same ID on the original route. A different route cannot replay or look up that operation; the AI client instead reads the requests in the shared study folder.
+
+Private `_system/notes/operations/<operationId>.json` records retain the request digest, destination, before/output hashes, route and prepared or settled outcome, without the submitted text. A notes-only Node lock coordinates cooperating writers on the same host and namespace. These records are separate from own-work save journals. Recovery verifies complete existing bytes and never republishes a missing or deleted note or invents its words. An ambiguous publication remains `unknown`. A confirmed memo body with an unconfirmed sidecar is reported explicitly: “The memo's text is saved at {path}, but its supporting save record could not be confirmed. Check the same save ID before saving again.” Other uncertain saves say: “It is not possible to tell whether the save completed. Keep the text and check the same save ID before choosing to save again.” The placeholders are replaced by the service; these sentences come from [notes-texts.ts](../src/notes-texts.ts).
+
+New notes publications have content-free events. Event recording and publication are separate, so interruption can leave an event gap. Local direct client calls also join the ordinary call log and, when eligible in developer mode, the existing usage log as `unknown` document kind. The supplied `box` and `box-developer` placements add no usage rows; explicit box logging follows the separate [notice and choice contract](../README.md#box-connections), recording notes publications as `unknown` too. Request words are saved in the visible request file, never in the private operation or call/event records. A successful SDK check establishes software behaviour; [the intended-client trial](TRIAL.md#ai-request-and-memo-trial) must still check the hand-off controls and the same-workspace next step.
+
 ## Material imports
 
 If the AI does not hold a file’s exact bytes from the client, it asks you to put the file in `Osorterat` yourself. The AI must never retype or re-encode a file. Strict base64 remains available for clients that send exact bytes. A file you place yourself has no entry in the event log; later reads can still appear in the call log. Saving your own text through `own_work_create` works as before.
@@ -276,8 +296,8 @@ through `material_add_sek` only when the connected destination would accept an a
 Before setup, or when the destination is unavailable, it omits the add operation and accepting limits; the inbox
 reference remains declared. Once the folder is connected and saving or importing is offered, it declares `lookup` on the workspace through `operation_lookup_sek` for both saved texts and imports. Completed receipts for earlier imports in Eget material remain
 readable through lookup; new imports use only Osorterat. The local client can list and read the learner's own texts; it uses the issued inbox folder ref from `workspace_tree_sek` for an import's `under`, without calling describe.
-The box entry declares only read operations; that tool
-selection does not protect or hide learner content. Where adding is available,
+The box entry offers reads and the separate bounded notes operations above; it
+offers no material import. That tool selection does not protect or hide learner content. Where adding is available,
 shell describe returns the
 opaque `addTarget`, `createNames: "derived"`, a 1 MiB `addLimit`, seven-day
 `receiptRetention` and the explicit `accepts` list. The accepted types are
@@ -308,8 +328,10 @@ bypass mode is required or displayed. The optional `--add-hash-limit 1` lowers t
 read hash limit for bounded probes and accepts integers from 0 to 1048576.
 
 Imports require a lower-case UUID, the unchanged `addTarget` as `under`, an NFC
-name without path/control characters or a leading dot/underscore, strict base64,
-and a lower-case bare media type. Optional `source` accepts exactly `own` or
+name without path/control characters or a leading dot/underscore, and exact file bytes.
+`encoding` accepts `base64` (the default) or `utf-8` for well-formed Unicode text,
+preserving spaces and line endings. The optional `mediaType` is a lower-case bare
+type; when omitted, it follows the [import type rules](WORKSPACE.md#import-types). Optional `source` accepts exactly `own` or
 `excerpt`, with an optional string note. Source notes are digested and discarded.
 Unverified excerpts retain origin `unknown`. Native `ps`, `parts` and older `sek` mappings and block
 markers are protected; imported bytes cannot mint managed document identities.
@@ -373,17 +395,19 @@ only for a retry, a fresh decision and ID after `NOT_FOUND`, and stopping to ask
 her after `UNRESOLVED_OPERATION`. The existing confirmed creation reply contains
 `target`, `revision`, `name` and `folder`; it does not use the import receipt envelope.
 
-Each folder component in shell describe has a labelled `tree.list` action bound to its issued
-folder reference and workspace scope; box describe gives its components no actions. Each listed file has a labelled
+Each available folder component in local shell and default box describe has a labelled `tree.list` action bound to its issued
+folder reference and workspace scope. Box describe also offers browsing from the study-folder root. Each listed file has a labelled
 `file.read` action bound to that file's issued reference, with `internal: false`
-on public local listing entries. Folder and file listing actions remain available on both routes. The voluntary context method guide comes through `init_context_sek` on the local client route; shell and box describe carry no context method action. Read and operation action forms use JSON Schema
-draft-07, with plain input titles containing Swedish and English; no references
-or schema compositions are declared. The action schemas equal the tool inventory schemas, including their titles and
-plain bilingual save-policy description. The save action also supplies
+on public local listing entries. Folder and file listing actions remain available on both routes. The voluntary context method guide comes through `init_context_sek` on the local client route; shell and box describe carry no context method action. The existing local workspace read and save forms retain JSON Schema
+draft-07 input schemas matching their tool inventory schemas. Schema titles are
+English; action `fieldLabels` supply Swedish and English separately. Notes and
+bound box read forms use JSON Schema 2020-12. Fixed box read forms restrict the
+inventory schema to the properties used by their bound arguments. The save
+action carries a separate bilingual save-policy description and also supplies
 `operationIdField: "operationId"` and `effectClass: "change"`; older readers may
 ignore those optional fields. Existing name-only scope inventories are retained.
 These additions do not declare full
-v0.0.17 adoption. The box and synthetic routes offer no new save action.
+v0.0.17 adoption. The box shell offers separate actions to save AI requests and memos and drop requests; its AI-client route offers request done/drop. Both box routes offer request and memo reads, and the shell also offers the read-only service course. These bounded notes actions do not permit general study-file saving. The synthetic route offers no new save action.
 
 New material imports also attempt an adjacent visible `.ps.json` sidecar without altering the imported bytes. Its chosen metadata and confirmed receipt status are described in [workspace reading and sidecars](WORKSPACE.md#imported-file-sidecars). These JSON files never become native own-work documents, and earlier imports are not migrated.
 

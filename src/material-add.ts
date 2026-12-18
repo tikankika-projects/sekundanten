@@ -1,7 +1,7 @@
 import { stdioCaller, sameCallerRoute, type Caller } from './workspace-logs.js';
 import { OwnWorkError, isUuid } from './own-work-document.js';
 import { operationTexts, isDeletedRecord, deletedRecord, deletedJournalTexts, refuseOlderSaveRecord, type DeletedRecord } from './journal-record.js';
-import { materialRecordSchema, type ImportSidecar } from './material-record.js';
+import { materialRecordSchema, mediaTypeTokenPattern, type ImportSidecar } from './material-record.js';
 import { metadataBlock } from './ps-metadata.js';
 import { confirmedRegisterWrite } from './register-observation.js';
 import { workspaceExtension } from './workspace-contract.js';
@@ -34,11 +34,10 @@ const storedExtensions: Record<string, string> = {
 export const ordinaryStoredExtensions = '.doc .docx .odt .rtf .pages .xls .xlsx .ods .ppt .pptx .odp .pdf .txt .md .csv .tsv .json .xml .yaml .yml .html .htm .png .jpg .jpeg .gif .webp .heic .mp3 .m4a .wav .mp4 .mov'.split(' ');
 export const accepts = Object.keys(storedExtensions);
 const wellFormed = (value: string) => Buffer.from(value, 'utf8').toString('utf8') === value;
-const token = /^[a-z0-9!#$%&'*+.^_`|~-]+\/[a-z0-9!#$%&'*+.^_`|~-]+$/;
 const uuid = z.string().refine(isUuid);
 const name = z.string().refine(value => wellFormed(value) && value === value.normalize('NFC') && Buffer.byteLength(value) >= 1 && Buffer.byteLength(value) <= 255 && !/^[._]|[/\\\p{Cc}\p{Cf}]/u.test(value));
 const input = z.object({ operationId: uuid, under: z.string().min(1), name, content: z.string(),
-  mediaType: z.string().max(255).regex(token),
+  mediaType: z.string().max(255).regex(mediaTypeTokenPattern).optional(), encoding: z.enum(['base64', 'utf-8']).optional(),
   source: z.object({ kind: z.enum(['own', 'excerpt']), note: z.string().refine(wellFormed).optional() }).passthrough().optional(),
 }).passthrough();
 type Request = z.infer<typeof input>;
@@ -69,10 +68,32 @@ function protectedFrontmatter(front: string) {
   const raw = /(?:^|[\n{,])[ \t]*(ps|parts|sek|"ps"|"parts"|"sek"|'ps'|'parts'|'sek')[ \t]*:/.exec(front);
   return raw ? raw[1]!.replace(/["']/g, '') : false;
 }
-function decode(content: string) {
+const addTextMedia = (type: string) => type.startsWith('text/') || ['application/json', 'application/xml', 'application/markdown', 'application/x-markdown', 'application/yaml', 'application/x-yaml'].includes(type);
+function decode(content: string, encoding: Request['encoding'], mediaType?: string) {
+  if (encoding === 'utf-8') {
+    if (!wellFormed(content) || mediaType !== undefined && !addTextMedia(mediaType)) throw Error('INVALID_INPUT');
+    return Buffer.from(content, 'utf8');
+  }
   const bytes = Buffer.from(content, 'base64');
   if (bytes.toString('base64') !== content) throw Error('INVALID_INPUT');
   return bytes;
+}
+/** Conservative derivation from the sent name and decoded bytes; contradictory evidence is ambiguous. */
+function derivedMediaType(name: string, bytes: Buffer): string | undefined {
+  const extension = extname(name).toLowerCase();
+  const named = Object.entries(storedExtensions).find(([, suffix]) => suffix === extension)?.[0]
+    ?? ({ '.jpeg': 'image/jpeg', '.yml': 'application/yaml', '.htm': 'text/html' } as Record<string, string>)[extension];
+  const signature = bytes.subarray(0, 12);
+  const detected = signature.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ? 'image/png'
+    : signature.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'image/jpeg'
+    : /^(GIF87a|GIF89a)/.test(signature.toString('latin1')) ? 'image/gif'
+    : signature.subarray(0, 5).toString('latin1') === '%PDF-' ? 'application/pdf'
+    : signature.subarray(0, 4).toString('latin1') === 'RIFF' && signature.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp'
+    : undefined;
+  if (detected) return named && named !== detected ? undefined : detected;
+  if (named === 'application/octet-stream') return named;
+  if (named && addTextMedia(named) && Buffer.from(bytes.toString('utf8'), 'utf8').equals(bytes)) return named;
+  return undefined;
 }
 function bounded(value: unknown) {
   const stack: [unknown, number][] = [[value, 0]];
@@ -84,22 +105,26 @@ function bounded(value: unknown) {
   }
   return true;
 }
-export function addDigest(request: Request) {
-  const extensions: Record<string, unknown> = Object.fromEntries(Object.entries(request).filter(([key]) => !['operationId', 'under', 'name', 'content', 'mediaType', 'source'].includes(key)));
+function requestDigest(request: Request, legacyBase64 = false) {
+  const extensions: Record<string, unknown> = Object.fromEntries(Object.entries(request).filter(([key]) => !['operationId', 'under', 'name', 'content', 'mediaType', 'source', 'encoding'].includes(key)));
+  if (legacyBase64) extensions.encoding = 'base64';
   if (request.source) {
     const extra = Object.fromEntries(Object.entries(request.source).filter(([key]) => !['kind', 'note'].includes(key)));
     if (Object.keys(extra).length) extensions.source = extra;
   }
   return hash(jcs({ target: { add: { under: request.under, name: request.name } }, expectedRevision: null,
-    changes: { sha256: hash(decode(request.content)), mediaType: request.mediaType,
+    changes: { sha256: hash(decode(request.content, request.encoding, request.mediaType)), mediaType: request.mediaType ?? null,
       source: request.source ? { kind: request.source.kind, note: request.source.note ?? null } : null },
     ...(Object.keys(extensions).length ? { extensions } : {}) }));
 }
-type Reason = { code: string; message?: string; detail?: { key: string } };
+export const addDigest = (request: Request) => requestDigest(request);
+type Reason = { code: string; message?: string; detail?: { key: string } | { fields: ['mediaType'] } };
 type Receipt = { caller?: Caller; operationId: string; requestDigest: string; outcome: 'confirmed' | 'refused' | 'unknown'; code: string | null;
+  changes?: { mediaType: string };
   reason: Reason | null; currentRevision: null; beforeRevision: null; revision: string | null; ref: string | null; name: string | null;
   at: string; actor: string; instance: string; workspace: string; scan: 'unscanned' | null; sidecar?: 'saved' | 'unavailable' };
 type RecordEntry = { caller?: Caller; format: 2; workspace: string; authority: string; under: string | null; expires: number; operationId: string; requestDigest: string;
+  confirmationVersion?: 1; digestVersion?: 1;
   plan: { name: string; ref: string; revision: string; scan: 'unscanned'; origin: 'unknown'; mediaType?: string; sidecar?: ImportSidecar } | null; receipt: Receipt | null };
 type Options = { caller?: Caller; instance: string; workspace?: string; under: string; store: () => Promise<OwnWorkStore>; reads: WorkspaceRead; readOnly?: boolean;
   lookupFolders?: string[];
@@ -278,10 +303,14 @@ export class MaterialAdd {
     if (!parsed.success) return this.failure('INVALID_INPUT', context);
     // Keep the original object so optional undefined values and ignored nested members cannot disappear before binding.
     const request = value as Request;
-    // Bound encoded allocation before decode or digest work; this preflight creates no operation evidence.
-    if (request.content.length > 4 * Math.ceil(addLimit / 3)) return this.failure('TOO_LARGE', context);
+    // Bound allocation before decode or digest work; this preflight creates no operation evidence.
+    if (request.encoding === 'utf-8' ? Buffer.byteLength(request.content, 'utf8') > addLimit
+      : request.content.length > 4 * Math.ceil(addLimit / 3)) return this.failure('TOO_LARGE', context);
     let bytes: Buffer, digest: string;
-    try { bytes = decode(request.content); digest = addDigest(request); } catch { return this.failure('INVALID_INPUT', context); }
+    try { bytes = decode(request.content, request.encoding, request.mediaType); digest = addDigest(request); } catch { return this.failure('INVALID_INPUT', context); }
+    const mediaType = request.mediaType ?? derivedMediaType(request.name, bytes);
+    if (!mediaType || request.encoding === 'utf-8' && !addTextMedia(mediaType))
+      return this.failure('INVALID_INPUT', context, { code: 'INVALID_INPUT', detail: { fields: ['mediaType'] } });
     let release: (() => Promise<void>) | undefined, pending = false, readingRequestedRecord = false;
     const run = async () => {
     try {
@@ -306,7 +335,10 @@ export class MaterialAdd {
       if (record) {
         if (!await this.visible(record, reads, false, undefined, false)) return this.failure('NOT_FOUND', workspace);
         if (this.time() > record.expires) return this.failure('OPERATION_EXPIRED', workspace);
-        if (record.requestDigest !== digest) return this.failure('OPERATION_MISMATCH', workspace);
+        // Before encoding support, explicit base64 was digested as an extension. Only
+        // unversioned records may match that exact earlier form; retain their original digest.
+        if (record.requestDigest !== digest && !(record.digestVersion === undefined && request.encoding === 'base64' &&
+            record.requestDigest === requestDigest(request, true))) return this.failure('OPERATION_MISMATCH', workspace);
         if (record.plan) {
           const target = await storage.path(`${storage.own}/${record.plan.name}`);
           const stat = await lstat(target).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
@@ -337,7 +369,7 @@ export class MaterialAdd {
           if (earlier && !earlier.receipt && this.time() <= earlier.expires) return { ...this.failure('BUSY', workspace, { code: 'UNRESOLVED_OPERATION' }),
             ...(earlier.authority === (this.options.authority ?? 'local:learner:ai') && sameCallerRoute(earlier.caller, this.options.caller ?? stdioCaller) ? { blockingOperationId: earlier.operationId } : {}) };
         }
-        record = { caller: this.options.caller ?? stdioCaller, format: 2, workspace, authority: this.options.authority ?? 'local:learner:ai', under: request.under === this.options.under ? request.under : null,
+        record = { caller: this.options.caller ?? stdioCaller, format: 2, digestVersion: 1, workspace, authority: this.options.authority ?? 'local:learner:ai', under: request.under === this.options.under ? request.under : null,
           operationId: request.operationId, requestDigest: digest, expires: this.time() + receiptRetention * 86400000, plan: null, receipt: null };
         const refuse = async (code: string, reason: Reason = { code }) => {
           record!.receipt = this.receipt(record!, workspace, 'refused', code, reason);
@@ -345,12 +377,12 @@ export class MaterialAdd {
         };
         if (request.under !== this.options.under || !this.readable(await reads.tree({ under: request.under, limit: 1 }))) return await refuse('NOT_FOUND');
         if (bytes.length > addLimit) return await refuse('TOO_LARGE');
-        if (!accepts.includes(request.mediaType)) return await refuse('UNSUPPORTED_FORMAT');
+        if (!accepts.includes(mediaType)) return await refuse('UNSUPPORTED_FORMAT');
         // Imported text may never mint native document identities or block markers.
         const protectedKey = protectedStructure(bytes);
         if (protectedKey) return await refuse('NOT_WRITABLE', { code: 'PROTECTED_KEY', detail: { key: protectedKey } });
         if (!workspaceReadAdmitted(`${storage.own}/${request.name}`)) return await refuse('NOT_ADMITTED');
-        const originalExtension = extname(request.name), mediaExtension = storedExtensions[request.mediaType]!;
+        const originalExtension = extname(request.name), mediaExtension = storedExtensions[mediaType]!;
         const ext = originalExtension + (originalExtension && !ordinaryStoredExtensions.includes(originalExtension.toLowerCase()) &&
           originalExtension.toLowerCase() !== mediaExtension ? mediaExtension : '');
         const base = request.name.slice(0, request.name.length - originalExtension.length);
@@ -361,7 +393,7 @@ export class MaterialAdd {
           if (![candidate, candidate + '.ps.json'].some(value => existing.has(value.toLowerCase()) || reservedNames.has(value.toLowerCase()))) { stored = candidate; break; }
         }
         if (!stored || Buffer.byteLength(stored) > 255 || !workspaceReadAdmitted(`${storage.own}/${stored}`)) return await refuse('NOT_ADMITTED');
-        record.plan = { name: stored, ref: workspaceReadRef(`${storage.own}/${stored}`), revision: hash(bytes), scan: 'unscanned', origin: 'unknown', mediaType: request.mediaType,
+        record.plan = { name: stored, ref: workspaceReadRef(`${storage.own}/${stored}`), revision: hash(bytes), scan: 'unscanned', origin: 'unknown', mediaType,
           sidecar: { ps: metadataBlock('unknown', 'learner', request.operationId, new Date(this.time()).toISOString()), file: { sha256: hash(bytes), bytes: bytes.length } } };
         await this.writeRecord(path, record); pending = true; this.options.fault?.('prepared');
       }
@@ -405,6 +437,10 @@ export class MaterialAdd {
       const sidecar = await this.writeSidecar(store, record);
       this.options.fault?.('published');
       await store.logChange({ eventRef: record.operationId, operationId: record.operationId, caller: record.caller, kind: 'add', ref: record.operationId, revision: record.plan.revision, path: target, route: 'material_add_sek', scan: record.plan.scan });
+      // Earlier pending plans may lack a type. The bound replay supplies it at first confirmation;
+      // settled historical receipts returned above are never backfilled.
+      record.plan.mediaType ??= mediaType;
+      record.confirmationVersion = 1;
       record.receipt = this.receipt(record, workspace, 'confirmed');
       if (sidecar !== undefined) record.receipt.sidecar = sidecar;
       await this.writeRecord(path, record);
@@ -427,6 +463,7 @@ export class MaterialAdd {
     record.expires = this.time() + receiptRetention * 86400000;
     return { ...('caller' in record ? { caller: record.caller } : {}), operationId: record.operationId, requestDigest: record.requestDigest, outcome, code, reason, currentRevision: null,
       beforeRevision: null, revision: outcome === 'confirmed' ? record.plan!.revision : null,
+      ...(outcome === 'confirmed' ? { changes: { mediaType: record.plan!.mediaType! } } : {}),
       ref: record.plan?.ref ?? null, name: record.plan?.name ?? null, at: record.plan?.sidecar?.ps.created ?? new Date(this.time()).toISOString(), actor: 'learner',
       instance: this.options.instance, workspace, scan: outcome === 'confirmed' ? record.plan!.scan : null };
   }

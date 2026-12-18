@@ -220,11 +220,13 @@ export class StdioTransport extends StdioServerTransport {
     // Recheck after every shared wake: another sender may have filled stdout first.
     while (!this.closed && process.stdout.writableNeedDrain) await this.waitForDrain();
     if (this.closed) throw new Error('Stdio transport is closed');
-    process.stdout.write(serializeMessage(message));
+    const written = new Promise<void>((resolve, reject) => {
+      process.stdout.write(serializeMessage(message), error => error ? reject(error) : resolve());
+    });
     if (token !== undefined && ('result' in message || 'error' in message) && message.id !== undefined) {
       this.releaseRequest(message.id, token);
     }
-    if (process.stdout.writableNeedDrain) await this.waitForDrain();
+    await Promise.all([written, process.stdout.writableNeedDrain ? this.waitForDrain() : Promise.resolve()]);
   }
 
   override async close(): Promise<void> {

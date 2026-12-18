@@ -126,12 +126,12 @@ test('an old installation-local log argument explains the own-client upgrade in 
   assert.deepEqual(await readdir(root), []);
 });
 
-test('empty visible roots remain an explicitly declared contract gap', async t => {
+test('directory validation accepts empty roots; local logging separately requires a current observation', async t => {
   const { serviceIntroduction } = await import('../dist/shell-declarations.js');
-  const readme = await readFile(new URL('../README.md',import.meta.url),'utf8');
-  assert.match(readme, /Complete checks need an explicit, non-empty list of absolute visible folder paths/);
-  assert.match(readme, /still accepts an empty list and checks only its known roots/);
   for (const language of ['sv', 'en']) assert.doesNotMatch(serviceIntroduction.dataLocationText[language], /CONTRACT-v/);
+  // This low-level path checker has no workspace-choice evidence. C44's
+  // fresh observation is checked at the actual logging boundary, exercised
+  // on client and shell routes in missing-workspace.test.mjs.
   const root = await temporaryDirectory(t, 'sek-empty-roots-gap-');
   await validateDiagnosticDirectory(join(root, 'logs'), join(root, 'package'), []);
 });

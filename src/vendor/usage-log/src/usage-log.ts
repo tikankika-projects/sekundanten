@@ -1,19 +1,20 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { constants, realpath as nativePaths, type BigIntStats } from 'node:fs';
-import { chmod, lstat, mkdir, open, readdir, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { chmod, link, lstat, mkdir, open, readdir, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { createConnection, createServer } from 'node:net';
 
 export type Words = { sv: string; en: string };
 export type UsageTexts = {
   start: Words; reminder: Words; boxReminder: Words; stop: Words; offByChoice: Words;
+  boxSetup?: Words;
 };
 export type UsageSettings = {
   serviceName: string;
   serviceVersion: string;
   enabled: boolean;
   explicit: boolean;
+  box?: boolean;
   toolSuffix: string;
   usageFolderName: string;
   tools: readonly string[];
@@ -37,7 +38,10 @@ export type UsageSettings = {
 };
 /** Internal test adapters; services never pass these. */
 export type UsageTestHooks = {
+  lockAcquire?: () => void;
   lockStep?: (step: 'claim' | 'bound' | 'contended' | 'recover' | 'release' | 'closed', pathname: string) => Promise<void>;
+  choiceLockStep?: UsageTestHooks['lockStep'];
+  choiceStep?: (step: 'capture' | 'captured' | 'removed', pathname: string) => Promise<void>;
   lockConnect?: (pathname: string) => Promise<string | undefined>;
   exportBytes?: number;
   reminderLockWaitMs?: number;
@@ -105,8 +109,22 @@ export function checkUsageSettings(settings: UsageSettings): CheckedUsageSetting
   requireUsage(member(settings.codes, settings.fallbackCode), invalid);
   requireUsage(suffixValid(settings.toolSuffix) && typeof settings.usageFolderName === 'string' &&
     /^[A-Za-z0-9-]+$/.test(settings.usageFolderName), invalid);
-  requireUsage(record(settings.texts) && exactFields(settings.texts, noticeNames), invalid);
-  for (const name of noticeNames) {
+  requireUsage(settings.box === undefined || typeof settings.box === 'boolean', invalid);
+  requireUsage(!settings.box || settings.explicit === true && text(settings.logDirectory) &&
+    Object.hasOwn(settings.texts ?? {}, 'boxSetup'), invalid);
+  if (settings.box) {
+    try {
+      requireUsage(!devicePath.test(settings.logDirectory!) && !networkPath.test(settings.logDirectory!), invalid);
+      localFolder(settings.logDirectory, settings.testHooks?.platform ?? process.platform);
+      if (lockPlatform(settings) === 'linux') {
+        const state = localFolder(settings.stateDirectory, settings.testHooks?.platform ?? process.platform);
+        usageSocketPath(usageSocketCandidate(folderPaths(state).join(state, usageChoiceMutexRoot, 'usage-log')));
+      }
+    } catch { throw new UsageLogError(invalid); }
+  }
+  requireUsage(record(settings.texts) && (exactFields(settings.texts, noticeNames) ||
+    exactFields(settings.texts, [...noticeNames, 'boxSetup'])), invalid);
+  for (const name of [...noticeNames, ...(Object.hasOwn(settings.texts, 'boxSetup') ? ['boxSetup'] as const : [])]) {
     const words = settings.texts[name];
     requireUsage(record(words) && exactFields(words, ['en', 'sv']) && text(words.en) && text(words.sv), invalid);
   }
@@ -335,12 +353,13 @@ async function verifyUsageFile(settings: UsageSettings, pathname: string, handle
   requireUsage(sameFile(named, held, process.platform), 'USAGE_LOCK_UNAVAILABLE');
   return held;
 }
-async function openUsageFile(settings: UsageSettings, pathname: string, flags: number, skipMissing = false) {
+async function openUsageFile(settings: UsageSettings, pathname: string, flags: number, skipMissing = false,
+  onOpenError?: (error: unknown) => void) {
   const before = await inspectUsageFile(settings, pathname);
   if (before) regularUsageFile(before);
   settings.testHooks?.io?.('open', pathname);
   const handle = await (settings.testHooks?.open ?? open)(pathname, flags | (constants.O_NOFOLLOW ?? 0) |
-    (constants.O_NONBLOCK ?? 0), 0o600);
+    (constants.O_NONBLOCK ?? 0), 0o600).catch(error => { onOpenError?.(error); throw error; });
   try {
     const after = await verifyUsageFile(settings, pathname, handle, skipMissing);
     if (before) requireUsage(sameFile(before, after, process.platform), 'USAGE_LOCK_UNAVAILABLE');
@@ -350,22 +369,21 @@ async function openUsageFile(settings: UsageSettings, pathname: string, flags: n
 const darwinFlags = () => constants.O_RDWR | constants.O_CREAT |
   ((constants as unknown as Record<string, number>).O_EXLOCK ?? 0x20) | (constants.O_NONBLOCK ?? 0);
 
-/** Prove exclusive-open forwarding in this parent; no other process is launched. */
+/** Observe exclusion between two separate opens in this process and parent. */
 async function probeUsageLock(settings: UsageSettings, parent: string): Promise<boolean> {
   const pathname = folderPaths(parent).join(parent, `.usage-probe-${randomUUID()}`);
   let held: FileHandle | undefined;
   try {
     held = await openUsageFile(settings, pathname, darwinFlags());
-    return await new Promise<boolean>(resolve => {
-      const source = "const fs=require('node:fs');try{const fd=fs.openSync(process.argv[1],Number(process.argv[2]),0o600);fs.closeSync(fd);process.exitCode=1;}catch(e){process.exitCode=['EAGAIN','EWOULDBLOCK'].includes(e.code)?0:2;}";
-      settings.testHooks?.io?.('probe', pathname);
-      const child = spawn(process.execPath, ['-e', source, pathname, String(darwinFlags())],
-        { cwd: parent, stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: '' } });
-      const timer = setTimeout(() => { child.kill('SIGKILL'); }, 1000);
-      let failed = false;
-      child.once('error', () => { failed = true; });
-      child.once('close', code => { clearTimeout(timer); resolve(!failed && code === 0); });
-    });
+    settings.testHooks?.io?.('probe', pathname);
+    let second: FileHandle, excluded = false;
+    try { second = await openUsageFile(settings, pathname, darwinFlags(), false, error => {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      excluded = code === 'EAGAIN' || code === 'EWOULDBLOCK';
+    }); }
+    catch { return excluded; }
+    await second.close();
+    return false;
   } catch { return false; }
   finally {
     if (held) {
@@ -379,12 +397,15 @@ export type UsageLockRelease = (() => Promise<void>) & { verify: () => Promise<v
 const preparedUsageParents = new Map<string, BigIntStats>();
 const usageReminderRetryAt = new Map<string, number>();
 
+const usageChoiceMutexRoot = '.usage-choice';
 const usageLockDirectory = '.usage-lock.d';
+const usageSocketLimit = process.platform === 'darwin' ? 103 : 107;
+const usageSocketCandidate = (parent: string) => folderPaths(parent).join(parent, '.ul-' + '0'.repeat(16), 's-' + '0'.repeat(16));
 const usageLockClaim = (name: string) => /^\.ul-[0-9a-f]{16}$/.test(name);
 const usageLockSocket = (name: string) => /^s-[0-9a-f]{16}$/.test(name);
 // Reserve 40 bytes for /<20-byte private directory>/<18-byte socket>.
 function usageSocketPath(pathname: string) {
-  requireUsage(Buffer.byteLength(pathname) <= (process.platform === 'darwin' ? 103 : 107), 'USAGE_LOCK_UNAVAILABLE');
+  requireUsage(Buffer.byteLength(pathname) <= usageSocketLimit, 'USAGE_LOCK_UNAVAILABLE');
 }
 async function connectUsageSocket(settings: UsageSettings, pathname: string, deadline: number): Promise<string | undefined> {
   usageSocketPath(pathname);
@@ -409,18 +430,25 @@ async function acquireUsageSocket(settings: UsageSettings, parent: string, ident
     requireUsage(resolveUsageFolders(settings).parent === parent, 'USAGE_LOCK_UNAVAILABLE');
     await usageDirectory(settings, parent, identity);
   };
-  const contents = async (directory: string) => {
+  const contents = async (directory: string, contended = false) => {
     const initial = await usageDirectory(settings, directory);
     const names = await readdir(directory);
-    const before = await usageDirectory(settings, directory, initial.stat);
-    requireUsage(names.length <= 1 && names.every(usageLockSocket), 'USAGE_LOCK_UNAVAILABLE');
+    const before = await usageDirectory(settings, directory, contended ? undefined : initial.stat);
+    requireUsage(initial.stat.ino !== 0n && before.stat.ino !== 0n &&
+      names.length <= 1 && names.every(usageLockSocket), 'USAGE_LOCK_UNAVAILABLE');
+    // Discard a replaced folder's listing; only a fresh rename can win the lock.
+    if (contended && !sameFile(initial.stat, before.stat, process.platform)) return { directory: before, socket: undefined };
     if (!names.length) return { directory: before, socket: undefined };
     const pathname = folderPaths(parent).join(directory, names[0]!);
     usageSocketPath(pathname);
     const stat = await inspectUsageFile(settings, pathname);
     if (!stat) return { directory: before, socket: undefined };
-    requireUsage(stat.isSocket() && stat.nlink === 1n && stat.ino !== 0n, 'USAGE_LOCK_UNAVAILABLE');
+    requireUsage(stat.isSocket() && stat.ino !== 0n, 'USAGE_LOCK_UNAVAILABLE');
     privateUsageDirectory(stat);
+    // An in-flight lstat can observe the holder's socket after its name is unlinked.
+    // Discard it only during contention; an owned socket still needs a linked name.
+    if (contended && stat.nlink === 0n) return { directory: before, socket: undefined };
+    requireUsage(stat.nlink === 1n, 'USAGE_LOCK_UNAVAILABLE');
     return { directory: before, socket: { pathname, stat } };
   };
   const recover = async (pathname: string) => {
@@ -497,12 +525,12 @@ async function acquireUsageSocket(settings: UsageSettings, parent: string, ident
         if (!['ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
         await settings.testHooks?.lockStep?.('contended', fixed);
         try {
-          const found = await contents(fixed);
+          const found = await contents(fixed, true);
           if (!found.socket) continue;
           const code = await connectUsageSocket(settings, found.socket.pathname, deadline);
           if (code === 'ECONNREFUSED') { await recover(found.socket.pathname); continue; }
           if (code === 'ENOENT') continue;
-          if (code !== undefined && code !== 'EAGAIN') throw lockFailure();
+          if (code === 'ETIMEDOUT') throw lockFailure();
         } catch (error) { if (missing(error)) continue; throw error; }
         await new Promise(resolve => setTimeout(resolve, Math.min(20, Math.max(0, deadline - performance.now()))));
       }
@@ -534,9 +562,10 @@ export function createUsageLock(settings: UsageSettings) {
     if (!value) capability = undefined;
     return value;
   });
-  const acquire = async (budgetMs = checked.lockWaitMs): Promise<UsageLockRelease> => {
+  const acquire = async (budgetMs = checked.lockWaitMs, existingOnly = false): Promise<UsageLockRelease> => {
     const platform = lockPlatform(settings);
     if (!['darwin', 'win32', 'linux'].includes(platform) || platform === 'linux' && !settings.explicit) throw lockFailure();
+    settings.testHooks?.lockAcquire?.();
     const waitMs = Math.min(checked.lockWaitMs, budgetMs), deadline = performance.now() + waitMs;
     let expired = false, handedOver = false, held: FileHandle | undefined;
     let release: UsageLockRelease | undefined;
@@ -550,10 +579,12 @@ export function createUsageLock(settings: UsageSettings) {
         live();
         if (platform === 'linux') {
           requireUsage(process.platform !== 'win32', 'USAGE_LOCK_UNAVAILABLE');
-          usageSocketPath(folderPaths(folders.parent).join(folders.parent, '.ul-' + '0'.repeat(16), 's-' + '0'.repeat(16)));
+          usageSocketPath(usageSocketCandidate(folders.parent));
         }
-        settings.testHooks?.io?.('mkdir', folders.parent);
-        await mkdir(folders.parent, { recursive: true, mode: 0o700 });
+        if (!(settings.box && existingOnly)) {
+          settings.testHooks?.io?.('mkdir', folders.parent);
+          await mkdir(folders.parent, { recursive: true, mode: 0o700 });
+        }
         live();
         const identity = await inspectUsageFile(settings, folders.parent);
         requireUsage(identity && identity.isDirectory(), 'USAGE_LOCK_UNAVAILABLE');
@@ -614,9 +645,9 @@ export function createUsageLock(settings: UsageSettings) {
     } finally { clearTimeout(timer); }
   };
   const underLock = async <T>(work: (guard: () => Promise<void>) => Promise<T>,
-    allowed: () => boolean = () => true, budgetMs = checked.lockWaitMs, onAcquired?: () => void): Promise<T> => {
+    allowed: () => boolean = () => true, budgetMs = checked.lockWaitMs, onAcquired?: () => void, existingOnly = false): Promise<T> => {
     requireUsage(allowed(), 'USAGE_LOCK_UNAVAILABLE');
-    const release = await acquire(budgetMs);
+    const release = await acquire(budgetMs, existingOnly);
     try {
       onAcquired?.();
       assertParent();
@@ -629,7 +660,7 @@ export function createUsageLock(settings: UsageSettings) {
     } finally { await release(); }
   };
   const withLock = <T>(work: (guard: () => Promise<void>) => Promise<T>, allowed: () => boolean = () => true,
-    budgetMs = checked.lockWaitMs, onAcquired?: () => void) =>
+    budgetMs = checked.lockWaitMs, onAcquired?: () => void, existingOnly = false) =>
     underLock(async guard => {
       const folders = resolveUsageFolders(settings);
       const pathname = folderPaths(folders.parent).join(folders.parent, '.usage-log-store');
@@ -666,7 +697,7 @@ export function createUsageLock(settings: UsageSettings) {
       }
       requireUsage(allowed(), 'USAGE_LOCK_UNAVAILABLE');
       return await work(guard);
-    }, allowed, budgetMs, onAcquired);
+    }, allowed, budgetMs, onAcquired, existingOnly);
   return { acquire, underLock, withLock };
 }
 
@@ -776,7 +807,7 @@ async function usageDirectory(settings: UsageSettings, pathname: string, before?
 }
 
 async function publishUsageFile(settings: UsageSettings, pathname: string, bytes: Buffer, guard: UsageGuard,
-  expected?: BigIntStats | null) {
+  expected?: BigIntStats | null, allowed: () => boolean = () => true) {
   // null preserves an observed absence; undefined inspects the current destination.
   const before = expected === null ? undefined : expected ?? await inspectUsageFile(settings, pathname);
   if (before) regularUsageFile(before);
@@ -790,6 +821,7 @@ async function publishUsageFile(settings: UsageSettings, pathname: string, bytes
     await guard();
     if (before) await unchangedUsageFile(settings, pathname, before);
     else if (await inspectUsageFile(settings, pathname)) throw storageFailure();
+    requireUsage(allowed(), 'USAGE_LOCK_UNAVAILABLE');
     settings.testHooks?.io?.('rename', pathname);
     await rename(temporary, pathname);
   } finally {
@@ -1092,8 +1124,10 @@ function createUsageStore(settings: UsageSettings, lock: ReturnType<typeof creat
       return false; // Reminder failure never changes a recorded reply or its gate.
     }
   };
-  const removeAll = async () => {
+  const removeAll = async (control?: { allowed: () => boolean; budgetMs: number }) => {
+    if (control) requireUsage(control.allowed(), 'USAGE_LOCK_UNAVAILABLE');
     const folders = await checkUsageFolders(settings);
+    if (control) requireUsage(control.allowed(), 'USAGE_LOCK_UNAVAILABLE');
     if (!await inspectUsageFile(settings, folders.parent)) return;
     await lock.withLock(async guard => {
       const directories = [await usageDirectory(settings, folders.parent)];
@@ -1106,7 +1140,7 @@ function createUsageStore(settings: UsageSettings, lock: ReturnType<typeof creat
           if (!segmentName(name) && !pendingName(name) && ![usageExportName, '.usage-reminder.json', '.usage-maintenance.json'].includes(name)) continue;
           const pathname = folderPaths(directory.pathname).join(directory.pathname, name), stat = await inspectUsageFile(settings, pathname);
           requireUsage(stat, 'USAGE_LOCK_UNAVAILABLE'); regularUsageFile(stat);
-          if (pendingName(name) && (liveUsageTemporaries.has(pathname) || Number(stat.mtimeMs) >= now() - usageMaintenanceMs)) continue;
+          if (!settings.box && pendingName(name) && (liveUsageTemporaries.has(pathname) || Number(stat.mtimeMs) >= now() - usageMaintenanceMs)) continue;
           files.push({ pathname, stat });
         }
       }
@@ -1114,9 +1148,10 @@ function createUsageStore(settings: UsageSettings, lock: ReturnType<typeof creat
         await guard();
         for (const directory of directories) await usageDirectory(settings, directory.pathname, directory.stat);
         await unchangedUsageFile(settings, file.pathname, file.stat);
+        if (control) requireUsage(control.allowed(), 'USAGE_LOCK_UNAVAILABLE');
         settings.testHooks?.io?.('unlink', file.pathname); await unlink(file.pathname);
       }
-    });
+    }, control?.allowed, control?.budgetMs, undefined, settings.box === true);
     initialised = false; maintenanceAt = undefined;
   };
   const statusRows = async () => {
@@ -1148,8 +1183,8 @@ function createUsageStore(settings: UsageSettings, lock: ReturnType<typeof creat
 
 export type SettleResult = { kind: 'recorded' | 'not-logged' | 'cannot-write'; blocks: Words[] };
 
-export type ChoiceResult = { status: 'continued'; persisted: boolean; blocks: Words[] }
-  | { status: 'already' | 'not-asked'; blocks: Words[] };
+export type ChoiceResult = ({ status: 'continued'; persisted: boolean; blocks: Words[] }
+  | { status: 'already' | 'not-asked'; blocks: Words[] }) & { removed?: boolean };
 export type ResumeResult = { status: 'resumed' | 'stopped' | 'already'; blocks: Words[] };
 
 function createUsageChoice(settings: UsageSettings) {
@@ -1215,30 +1250,210 @@ function createUsageChoice(settings: UsageSettings) {
       settings.testHooks?.io?.('unlink', pathname); await unlink(pathname);
     } else {
       const bytes = Buffer.from(JSON.stringify({ format: 1, choice: 'off', at: new Date((settings.now ?? Date.now)()).toISOString() }));
-      await publishUsageFile(settings, pathname, bytes, guard);
+      await publishUsageFile(settings, pathname, bytes, guard, undefined, allowed);
     }
   };
   return { read, write: (guard: UsageGuard, allowed: () => boolean) => mutation(guard, allowed, false),
     remove: (guard: UsageGuard, allowed: () => boolean) => mutation(guard, allowed, true) };
 }
 
+// A captured choice remains an off choice, including after a crash. Only a later
+// explicit resume can remove it. Cooperating box resumes and notice publishers
+// share the state mutex; an off publication may fall back without that mutex.
+type UsageChoiceRevision = { pathname: string; stat: BigIntStats }[];
+const heldChoiceName = (name: string) => name.startsWith('.usage-choice-held-') && uuid.test(name.slice(19));
+function createUsageBoxChoice(settings: UsageSettings) {
+  const writer = createUsageChoice(settings);
+  const location = () => {
+    const folder = localFolder(settings.stateDirectory, settings.testHooks?.platform ?? process.platform);
+    return { folder, pathname: folderPaths(folder).join(folder, 'usage-choice.json') };
+  };
+  let observed: UsageChoiceRevision | undefined, filesObserved: UsageChoiceRevision | undefined, revision = 1, fileRevision = 1;
+  let returned: { off: boolean; known: boolean } | undefined;
+  const sameRevision = (a: UsageChoiceRevision, b: UsageChoiceRevision) => a.length === b.length && a.every((entry, i) => {
+    const other = b[i]!;
+    return entry.pathname === other.pathname && sameFile(entry.stat, other.stat, process.platform) &&
+      entry.stat.size === other.stat.size && entry.stat.mtimeNs === other.stat.mtimeNs && entry.stat.ctimeNs === other.stat.ctimeNs;
+  });
+  const scan = async (): Promise<UsageChoiceRevision> => {
+    const { folder, pathname } = location();
+    await checkUsagePath(settings, folder, [], false);
+    const names = await readdir(folder).catch(error => { if (missing(error)) return []; throw error; });
+    const entries: UsageChoiceRevision = [];
+    for (const name of ['usage-choice.json', ...names.filter(heldChoiceName)].sort()) {
+      const target = name === 'usage-choice.json' ? pathname : folderPaths(folder).join(folder, name);
+      const stat = await inspectUsageFile(settings, target);
+      if (stat) { regularUsageFile(stat); entries.push({ pathname: target, stat }); }
+    }
+    return entries;
+  };
+  const verify = async (expected: UsageChoiceRevision | undefined, guard: UsageGuard) => {
+    await guard();
+    requireUsage(expected && sameRevision(expected, await scan()), 'USAGE_LOCK_UNAVAILABLE');
+  };
+  const read = async (_known: () => boolean) => {
+    // Unsafe state paths retain the gate's existing refusal behaviour.
+    await checkUsagePath(settings, location().folder, [], false);
+    try {
+      const current = await scan(), primary = await writer.read(() => false);
+      const result = { off: current.length > 0 || primary.off !== false, known: primary.known };
+      // Adoption includes read confidence; only a file change releases a failed resume.
+      const filesChanged = !filesObserved || !sameRevision(filesObserved, current);
+      if (filesChanged) fileRevision++;
+      if (!observed || filesChanged || returned?.off !== result.off || returned?.known !== result.known) revision++;
+      observed = current; filesObserved = current; returned = result;
+      return { ...result, revision, fileRevision };
+    } catch {
+      await checkUsagePath(settings, location().folder, [], false);
+      observed = undefined; return { off: true, revision: ++revision, fileRevision, known: false };
+    }
+  };
+  const write = async (guard: UsageGuard, allowed: () => boolean) => {
+    await writer.write(guard, allowed);
+    // Publication has succeeded even if the following observational read fails.
+    try { observed = await scan(); filesObserved = observed; fileRevision++; revision++; } catch { observed = undefined; }
+  };
+  const remove = async (expected: UsageChoiceRevision | undefined, guard: UsageGuard, allowed: () => boolean) => {
+    const { folder } = location(), captured: { original: string; held: string; stat: BigIntStats }[] = [];
+    const checkedGuard = async () => {
+      await guard(); await checkUsagePath(settings, folder, []);
+      requireUsage(allowed(), 'USAGE_LOCK_UNAVAILABLE');
+    };
+    const restore = async (entry: typeof captured[number]) => {
+      // link is no-replace: restoration must never overwrite an even newer no.
+      try {
+        await checkedGuard();
+        const stat = await inspectUsageFile(settings, entry.held);
+        if (!stat || !sameFile(stat, entry.stat, process.platform)) return;
+        regularUsageFile(stat);
+        settings.testHooks?.io?.('link', entry.original);
+        try { await link(entry.held, entry.original); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          const original = await inspectUsageFile(settings, entry.original);
+          requireUsage(original, 'USAGE_LOCK_UNAVAILABLE'); regularUsageFile(original);
+        }
+        settings.testHooks?.io?.('unlink', entry.held); await unlink(entry.held);
+      } catch { /* The recognised held entry keeps every box peer off. */ }
+    };
+    try {
+      await verify(expected, checkedGuard);
+      for (const entry of expected!) {
+        await checkedGuard(); await unchangedUsageFile(settings, entry.pathname, entry.stat);
+        await settings.testHooks?.choiceStep?.('capture', entry.pathname);
+        const held = folderPaths(folder).join(folder, `.usage-choice-held-${randomUUID()}`);
+        settings.testHooks?.io?.('rename', held); await rename(entry.pathname, held);
+        const stat = await inspectUsageFile(settings, held);
+        requireUsage(stat, 'USAGE_LOCK_UNAVAILABLE');
+        captured.push({ original: entry.pathname, held, stat });
+        regularUsageFile(stat);
+        // Rename itself may change ctime. Identity, size and mtime must still be
+        // the authorised revision, including when a fallback no won the rename.
+        requireUsage(sameFile(stat, entry.stat, process.platform) && stat.size === entry.stat.size &&
+          stat.mtimeNs === entry.stat.mtimeNs, 'USAGE_LOCK_UNAVAILABLE');
+        await settings.testHooks?.choiceStep?.('captured', held);
+      }
+      const heldRevision = captured.map(entry => ({ pathname: entry.held, stat: entry.stat })).sort((a, b) => a.pathname.localeCompare(b.pathname));
+      await verify(heldRevision, checkedGuard);
+      for (const entry of captured) {
+        await checkedGuard(); await unchangedUsageFile(settings, entry.held, entry.stat);
+        settings.testHooks?.io?.('unlink', entry.held); await unlink(entry.held);
+      }
+      await settings.testHooks?.choiceStep?.('removed', location().pathname);
+      requireUsage((await scan()).length === 0, 'USAGE_LOCK_UNAVAILABLE');
+      observed = []; filesObserved = []; fileRevision++; revision++;
+    } catch (error) { for (const entry of captured) await restore(entry); throw error; }
+  };
+  return { read, write, token: () => observed?.map(entry => ({ ...entry })), verify, remove };
+}
+
+// The notice lives wholly in state. Only an admission after the setup block was
+// returned can publish it; its presence proves no actual Service rendering.
+function createUsageNotice(settings: UsageSettings) {
+  const location = () => {
+    const folder = localFolder(settings.stateDirectory, settings.testHooks?.platform ?? process.platform);
+    return { folder, pathname: folderPaths(folder).join(folder, 'usage-notice.json') };
+  };
+  const read = async () => {
+    const { folder, pathname } = location();
+    await checkUsagePath(settings, folder, [], false);
+    try {
+      const file = await openUsageFile(settings, pathname, constants.O_RDONLY);
+      try {
+        const stat = await verifyUsageFile(settings, pathname, file);
+        // As for the choice, large payloads need no read; content never decides had.
+        if (stat.size <= 256n) await file.readFile('utf8');
+        await unchangedUsageFile(settings, pathname, stat);
+        return true;
+      } finally { await file.close(); }
+    } catch (error) { if (missing(error)) return false; throw error; }
+  };
+  const write = async (allowed: () => boolean, recheck: UsageGuard) => {
+    const { folder, pathname } = location();
+    let bound: BigIntStats | undefined;
+    const guard = async () => {
+      requireUsage(allowed(), 'USAGE_LOCK_UNAVAILABLE');
+      await checkUsagePath(settings, folder, []);
+      if (bound) await usageDirectory(settings, folder, bound, false);
+      await recheck();
+      requireUsage(allowed(), 'USAGE_LOCK_UNAVAILABLE');
+    };
+    await guard();
+    settings.testHooks?.io?.('mkdir', folder);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    bound = (await usageDirectory(settings, folder, undefined, false)).stat;
+    const bytes = Buffer.from(JSON.stringify({ format: 1, notice: 'had', at: new Date((settings.now ?? Date.now)()).toISOString() }));
+    await publishUsageFile(settings, pathname, bytes, guard, undefined, allowed);
+  };
+  return { read, write };
+}
+
 export async function openUsageLog(settings: UsageSettings) {
   const checked = checkUsageSettings(settings);
-  const choice = createUsageChoice(settings);
+  const choice = createUsageChoice(settings), boxChoice = settings.box ? createUsageBoxChoice(settings) : undefined;
+  const notice = createUsageNotice(settings);
+  let boxNoticeSeen = false;
+  const readNotice = async () => {
+    const present = await notice.read();
+    if (present) boxNoticeSeen = true;
+    return present;
+  };
+  const quietBeforeNotice = () => settings.box && !boxNoticeSeen;
   const lock = createUsageLock(settings), store = createUsageStore(settings, lock);
+  let stateMutex: ReturnType<typeof createUsageLock> | undefined;
+  const underChoiceLock = async <T>(work: (guard: UsageGuard) => Promise<T>, allowed: () => boolean,
+    budgetMs = checked.lockWaitMs) => {
+    // Created lazily: ordinary pre-notice operations remain read-only in state.
+    if (!stateMutex) {
+      const testHooks: UsageTestHooks = { ...settings.testHooks,
+        lockStep: async (step, pathname) => { await settings.testHooks?.choiceLockStep?.(step, pathname); } };
+      delete testHooks.lockAcquire;
+      const mutexSettings: UsageSettings = { ...settings,
+        logDirectory: folderPaths(settings.stateDirectory).join(localFolder(settings.stateDirectory,
+          settings.testHooks?.platform ?? process.platform), usageChoiceMutexRoot), sharing: 'process-safe', explicit: true,
+        check: async () => { await settings.check?.(settings.stateDirectory); }, testHooks };
+      delete mutexSettings.prepare;
+      stateMutex = createUsageLock(mutexSettings);
+    }
+    return stateMutex.underLock(work, allowed, budgetMs);
+  };
   const enabled = () => settings.enabled && !(lockPlatform(settings) === 'linux' && !settings.explicit);
-  const permitted = async () => !settings.permission || await settings.permission() === 'confirmed';
+  const permitted = async () => {
+    try { return !settings.permission || await settings.permission() === 'confirmed'; }
+    catch (error) { if (settings.box) return false; throw error; }
+  };
   let pending: Promise<unknown> = Promise.resolve();
   const queue = <T>(work: () => Promise<T>): Promise<T> => {
     const result = pending.then(work); pending = result.catch(() => {}); return result;
   };
   let state: 'unchecked' | 'usable' | 'unusable' = 'unchecked';
   let offByChoice = false, forcedStop = false, choiceGeneration = 0;
-  let localOff = false, loadedChoiceRevision = 0, choiceKnown = false, resuming = 0;
+  let localOff = false, loadedChoiceRevision = 0, loadedChoiceFileRevision = 0, choiceKnown = false, resuming = 0;
   let choicePending: Promise<unknown> = Promise.resolve();
   let shuttingDown = false, shutdownDeadline = Infinity, workspaceKnown = false;
   let shutdownResult: Promise<void> | undefined;
   const alive = () => performance.now() < shutdownDeadline;
+  const silentOff = () => offByChoice && (settings.box || !forcedStop);
   const sessions = new Set<(end: UsageEnd, budgetMs?: number) => Promise<void>>();
   const unsettled = new Set<(byChoice?: boolean) => void>();
   const notLogged = (): SettleResult => ({ kind: 'not-logged', blocks: [] });
@@ -1252,30 +1467,49 @@ export async function openUsageLog(settings: UsageSettings) {
       })]);
     } finally { clearTimeout(timer); }
   };
-  const mutateChoice = async (): Promise<boolean> => {
-    const deadline = performance.now() + checked.lockWaitMs;
-    let expired = false;
+  const mutateChoice = async (until = Infinity): Promise<boolean> => {
+    const deadline = Math.min(until, performance.now() + checked.lockWaitMs);
+    let expired = false, published = false;
     const allowed = () => !expired && alive() && performance.now() < deadline;
-    const work = choicePending.then(() => lock.underLock(guard => choice.write(guard, allowed), allowed));
+    if (settings.box && !allowed()) return false;
+    const write = async (guard: UsageGuard) => { await (boxChoice ?? choice).write(guard, allowed); published = true; };
+    const work = choicePending.then(async () => {
+      if (!settings.box) return lock.underLock(write, allowed);
+      let acquired = false;
+      try {
+        await underChoiceLock(async guard => { acquired = true; await write(guard); }, allowed,
+          Math.min(checked.lockWaitMs / 2, 250, Math.max(0, deadline - performance.now())));
+      } catch (error) {
+        if (acquired) throw error;
+        await write(async () => {});
+      }
+    });
     choicePending = work.catch(() => {});
-    return bounded(work.then(() => allowed(), () => false), deadline, () => { expired = true; return false; });
+    return bounded(work.then(() => true, () => published), deadline, () => { expired = true; return published; });
   };
   const loadChoice = async () => {
     const generation = choiceGeneration;
     if (!enabled()) return;
     let stored;
     try {
-      const folders = resolveUsageFolders(settings);
-      if ((settings.testHooks?.platform ?? process.platform) === 'win32') {
-        await checkUsagePath(settings, folders.directory, [folders.parent, folders.directory], false);
+      if (!settings.box) {
+        const folders = resolveUsageFolders(settings);
+        if ((settings.testHooks?.platform ?? process.platform) === 'win32') {
+          await checkUsagePath(settings, folders.directory, [folders.parent, folders.directory], false);
+        }
       }
-      stored = await choice.read(() => choiceKnown);
-    } catch (error) { if ((localOff || offByChoice) && !forcedStop) return; throw error; }
-    if (generation !== choiceGeneration || localOff || stored.off === undefined || stored.revision === loadedChoiceRevision) return;
-    loadedChoiceRevision = stored.revision;
+      stored = await (boxChoice ?? choice).read(() => choiceKnown);
+    } catch (error) { if ((localOff || offByChoice) && (settings.box || !forcedStop)) return; throw error; }
+    if (generation !== choiceGeneration && !(settings.box && stored.off)) return;
+    if (localOff || stored.off === undefined || stored.revision === loadedChoiceRevision) return;
+    const fileRevision = 'fileRevision' in stored && typeof stored.fileRevision === 'number' ? stored.fileRevision : 0;
+    const keepResumeFailure = settings.box && offByChoice && forcedStop && fileRevision === loadedChoiceFileRevision;
+    loadedChoiceRevision = stored.revision; loadedChoiceFileRevision = fileRevision;
     choiceKnown ||= stored.known;
     if (stored.off) {
-      offByChoice = true; forcedStop = false; state = 'unchecked'; choiceGeneration++;
+      offByChoice = true;
+      if (!keepResumeFailure) { forcedStop = false; state = 'unchecked'; }
+      choiceGeneration++;
       for (const expire of unsettled) expire(true);
     } else if (offByChoice) { offByChoice = false; forcedStop = false; state = 'unchecked'; }
   };
@@ -1296,34 +1530,44 @@ export async function openUsageLog(settings: UsageSettings) {
     session(route: UsageRoute, clientKind: string) {
       const rows = createUsageRows(settings, route, clientKind);
       let opened = false, startSent = false, offNoticeSent = false, closing = false, calls = 0, stopped = false;
+      let noticeOffered = false, noticeReturned = false;
       let ready: boolean | undefined, closeResult: Promise<void> | undefined;
+      let closeDeadline = Infinity;
       const offAdmission = (): Admission => {
-        if (route !== 'client' || offNoticeSent) return { kind: 'run', logging: false };
+        if (settings.box || route !== 'client' || offNoticeSent) return { kind: 'run', logging: false };
         offNoticeSent = true;
         return { kind: 'run', logging: false, blocks: [settings.texts.offByChoice],
           action: { tool: usageChoiceTool(settings.toolSuffix), action: 'continue_with_log' } };
       };
-      const chooseOff = async (answer: 'yes', needsStop: boolean): Promise<ChoiceResult> => {
-        if (needsStop ? !settings.enabled : !enabled()) return { status: 'not-asked', blocks: [] };
-        if (answer !== 'yes' || shuttingDown || closing) return { status: 'not-asked', blocks: [] };
-        if (offByChoice && !forcedStop && !resuming) return { status: 'already', blocks: [] };
+      const chooseOff = async (answer: 'yes', needsStop: boolean, until = Infinity): Promise<ChoiceResult> => {
+        const boxNo = settings.box && !needsStop;
+        if (!boxNo && (needsStop ? !settings.enabled : !enabled())) return { status: 'not-asked', blocks: [] };
+        if (answer !== 'yes' || !boxNo && (shuttingDown || closing)) return { status: 'not-asked', blocks: [] };
+        const already = offByChoice && !forcedStop && !resuming;
+        if (already && (!settings.box || needsStop)) return { status: 'already', blocks: [] };
         if (needsStop && !stopped) return { status: 'not-asked', blocks: [] };
         offByChoice = true; localOff = true; forcedStop = false; stopped = false; state = 'unchecked';
         loadedChoiceRevision = 0;
         const generation = ++choiceGeneration;
         for (const expire of unsettled) expire(true);
-        const persisted = await mutateChoice();
+        const persisted = await mutateChoice(until);
         if (persisted && generation === choiceGeneration) localOff = false;
-        return { status: 'continued', persisted, blocks: [] };
+        return already ? { status: 'already', blocks: [] } : { status: 'continued', persisted, blocks: [] };
       };
       const close = (end: UsageEnd, budgetMs = 2000): Promise<void> => {
         if (closeResult) return closeResult;
         closing = true;
         const deadline = Math.min(shutdownDeadline, performance.now() + Math.max(0, Math.min(2000, budgetMs)));
+        closeDeadline = deadline;
         let expired = false;
         const allowed = () => !expired && alive() && !offByChoice && performance.now() < deadline;
         const work = queue(async () => {
           try {
+            if (settings.box) {
+              if (!(ready ?? workspaceKnown) || !enabled()) return;
+              await loadChoice();
+              if (offByChoice || !await readNotice()) return;
+            }
             if (!(ready ?? workspaceKnown) || state !== 'usable' || !allowed() || !enabled() || !await permitted()) return;
             await loadChoice();
             if (!allowed()) return;
@@ -1335,17 +1579,13 @@ export async function openUsageLog(settings: UsageSettings) {
         closeResult = bounded(work, deadline, () => { expired = true; }).finally(() => { sessions.delete(close); });
         return closeResult;
       };
-      if (!shuttingDown) sessions.add(close);
-      return {
-        id: rows.id,
-        close(end: UsageEnd) { return close(end); },
-        async settle(call: CallFacts, edits: readonly EditFacts[], workspaceReady: boolean): Promise<SettleResult> {
+      const runSettle = async (call: CallFacts, edits: readonly EditFacts[], workspaceReady: boolean, delivery?: { offered: boolean }): Promise<SettleResult> => {
           if (shuttingDown || closing) return notLogged();
           if ([usageChoiceTool(settings.toolSuffix), usageExportTool(settings.toolSuffix), usageStatusTool(settings.toolSuffix)].includes(call.tool)) return notLogged();
           calls++;
           ready = workspaceReady; workspaceKnown ||= workspaceReady;
           if (!workspaceReady || !settings.enabled) return notLogged();
-          let expired = false, writing = false, cancelledByChoice = false;
+          let expired = false, writing = false, cancelledByChoice = false, boxLogging = false;
           let recorded: SettleResult | undefined, cancel: (result: SettleResult) => void = () => {};
           const cancelled = new Promise<SettleResult>(resolve => { cancel = resolve; });
           const expire = (byChoice = false) => {
@@ -1355,19 +1595,20 @@ export async function openUsageLog(settings: UsageSettings) {
             }
             expired = true;
             if (recorded) { cancel(recorded); return; }
+            if (settings.box && !boxLogging) { cancel(notLogged()); return; }
             stopped = true; state = 'unusable'; cancel(cannotWrite());
           };
           const allowed = () => !expired && alive() && !offByChoice;
           const appendAllowed = () => !expired && alive() && (writing || !offByChoice);
           const failed = () => {
-            if (cancelledByChoice) return notLogged();
+            if (cancelledByChoice || quietBeforeNotice()) return notLogged();
             stopped = true; state = 'unusable'; return cannotWrite();
           };
           unsettled.add(expire);
           const preflight = (async (): Promise<SettleResult | undefined> => {
             if (!enabled()) return notLogged();
             await loadChoice();
-            if (offByChoice && !forcedStop) return notLogged();
+            if (silentOff()) return notLogged();
           })().catch(failed);
           // Reserve queue order now, while an off reply can finish before an older write.
           const work = queue(async (): Promise<SettleResult> => {
@@ -1376,34 +1617,74 @@ export async function openUsageLog(settings: UsageSettings) {
             try {
               if (expired || !alive()) throw storageFailure();
               if (!enabled()) return notLogged();
+              if (settings.box) {
+                await loadChoice();
+                if (offByChoice) return notLogged();
+                if (!await readNotice()) {
+                  if (route !== 'client' || !await permitted()) return notLogged();
+                  await loadChoice();
+                  if (!allowed() || shuttingDown || closing || noticeOffered) return notLogged();
+                  noticeOffered = true; delivery!.offered = true;
+                  return { kind: 'not-logged', blocks: [settings.texts.boxSetup!] };
+                }
+              }
               if (!await permitted()) return notLogged();
               await loadChoice();
-              if (!enabled() || offByChoice && !forcedStop) return notLogged();
+              if (!enabled() || silentOff()) return notLogged();
+              boxLogging = true;
               if (state === 'unusable' || forcedStop) throw storageFailure();
               await store.append(() => [...(opened ? [] : [rows.open()]), rows.call(call, edits), ...edits.map(edit => rows.edit(edit))],
                 appendAllowed, undefined, () => { if (!appendAllowed()) throw storageFailure(); writing = true; }, () => cancelledByChoice, loadChoice);
               if (!appendAllowed()) throw storageFailure();
               opened = true;
               if (!isStopped() && !offByChoice) state = 'usable';
-              const blocks = route === 'client' && !startSent ? [settings.texts.start] : [];
+              const blocks = !settings.box && route === 'client' && !startSent ? [settings.texts.start] : [];
               startSent = true;
               recorded = { kind: 'recorded', blocks };
               const reminder = await store.remind(() => allowed() && enabled(), permitted);
-              if (reminder && allowed()) blocks.push(settings.permission ? settings.texts.boxReminder : settings.texts.reminder);
+              if (reminder && allowed()) blocks.push(settings.box || settings.permission ? settings.texts.boxReminder : settings.texts.reminder);
               return recorded;
             } catch { return failed(); }
           });
           return Promise.race([preflight.then(early => early ?? work), cancelled]).finally(() => { unsettled.delete(expire); });
+      };
+      if (!shuttingDown) sessions.add(close);
+      return {
+        id: rows.id,
+        close(end: UsageEnd) { return close(end); },
+        settle(call: CallFacts, edits: readonly EditFacts[], workspaceReady: boolean): Promise<SettleResult> {
+          if (!settings.box) return runSettle(call, edits, workspaceReady);
+          const delivery = { offered: false }, result = runSettle(call, edits, workspaceReady, delivery);
+          // This reaction is registered before the Service receives the promise. Admission
+          // captures it at entry, so a call begun while settle is pending cannot publish.
+          void result.then(reply => {
+            if (!delivery.offered) return;
+            if (reply.blocks.includes(settings.texts.boxSetup!)) noticeReturned = true;
+            else noticeOffered = false;
+          }, () => { if (delivery.offered) noticeOffered = false; });
+          return result;
         },
         continueWithoutLog(answer: 'yes'): Promise<ChoiceResult> { return chooseOff(answer, true); },
-        stopLog(answer: 'yes'): Promise<ChoiceResult> { return chooseOff(answer, false); },
+        async stopLog(answer: 'yes'): Promise<ChoiceResult> {
+          const until = settings.box ? Math.min(shutdownDeadline, closing ? closeDeadline : Infinity) : Infinity;
+          const result = await chooseOff(answer, false, until);
+          if (!settings.box) return result;
+          let removed = false;
+          if (result.status !== 'not-asked') {
+            const allowed = () => alive() && performance.now() < until;
+            const removal = queue(() => store.removeAll({ allowed, budgetMs: Math.max(0, until - performance.now()) }));
+            const result = removal.then(() => true, () => false);
+            removed = Number.isFinite(until) ? await bounded(result, until, () => false) : await result;
+          }
+          return { ...result, removed };
+        },
         async continueWithLog(): Promise<ResumeResult> {
           if (!settings.enabled) return { status: 'already', blocks: [] };
           if (!offByChoice) return { status: 'already', blocks: [] };
-          const generation = choiceGeneration;
+          const generation = choiceGeneration, expected = boxChoice?.token();
           const failed = (): ResumeResult => {
             if (generation === choiceGeneration) { stopped = true; forcedStop = true; state = 'unusable'; }
-            return { status: 'stopped', blocks: [settings.texts.stop] };
+            return { status: 'stopped', blocks: settings.box ? [] : [settings.texts.stop] };
           };
           if (shuttingDown || closing || forcedStop || !(ready ?? workspaceKnown)) return failed();
           const allowed = () => alive() && !shuttingDown && generation === choiceGeneration;
@@ -1413,6 +1694,22 @@ export async function openUsageLog(settings: UsageSettings) {
             if (forcedStop) return failed();
             try {
               await choicePending;
+              if (boxChoice) return await underChoiceLock(async guard => {
+                await boxChoice.verify(expected, guard);
+                const hadNotice = await readNotice();
+                if (!allowed() || !enabled() || hadNotice && !await permitted()) throw storageFailure();
+                if (hadNotice) {
+                  await store.append(() => opened ? [] : [rows.open()], allowed, async storeGuard => {
+                    opened = true;
+                    await boxChoice.remove(expected, async () => { await guard(); await storeGuard(); }, allowed);
+                  }, undefined, undefined, () => boxChoice.verify(expected, guard));
+                } else await boxChoice.remove(expected, guard, allowed);
+                if (!allowed()) throw storageFailure();
+                loadedChoiceRevision = 0;
+                offByChoice = false; localOff = false; forcedStop = false; stopped = false; choiceGeneration++;
+                state = hadNotice ? 'usable' : 'unchecked';
+                return { status: 'resumed', blocks: [] };
+              }, allowed);
               if (!allowed() || !enabled() || !await permitted()) throw storageFailure();
               await store.append(() => opened ? [] : [rows.open()], allowed, async guard => {
                 opened = true; // The open row is synced even if removing the choice fails.
@@ -1426,22 +1723,37 @@ export async function openUsageLog(settings: UsageSettings) {
           }).finally(() => { resuming--; });
         },
         async admit(workspaceReady: boolean): Promise<Admission> {
+          const canPublishNotice = noticeReturned;
           if (shuttingDown || closing) return { kind: 'run', logging: false };
           ready = workspaceReady; workspaceKnown ||= workspaceReady;
           if (!workspaceReady) return { kind: 'run', logging: false };
           try {
             if (!enabled()) return { kind: 'run', logging: false };
             await loadChoice();
-            if (offByChoice && !forcedStop) return offAdmission();
+            if (silentOff()) return offAdmission();
+            if (settings.box && !await readNotice()) {
+              if (!canPublishNotice || !await permitted()) return { kind: 'run', logging: false };
+              try {
+                const allowed = () => alive() && enabled() && !offByChoice && !shuttingDown && !closing;
+                await underChoiceLock(guard => notice.write(allowed, async () => { await guard(); await loadChoice(); }), allowed);
+              }
+              catch { return { kind: 'run', logging: false }; }
+              if (!await readNotice()) return { kind: 'run', logging: false };
+              await loadChoice();
+              if (silentOff()) return offAdmission();
+            }
             if (!await permitted()) return { kind: 'run', logging: false };
             if (shuttingDown || closing) return { kind: 'run', logging: false };
             if (!enabled()) return { kind: 'run', logging: false };
-            if (offByChoice && !forcedStop) return offAdmission();
+            if (silentOff()) return offAdmission();
             const usable = await inspect();
             if (shuttingDown || closing || !enabled()) return { kind: 'run', logging: false };
-            if (offByChoice && !forcedStop) return offAdmission();
+            if (silentOff()) return offAdmission();
             if (usable) return { kind: 'run', logging: true };
-          } catch { state = 'unusable'; }
+          } catch {
+            if (quietBeforeNotice()) return { kind: 'run', logging: false };
+            state = 'unusable';
+          }
           if (shuttingDown || closing) return { kind: 'run', logging: false };
           stopped = true;
           return { kind: 'stop', reply: { code: 'USAGE_LOG_UNUSABLE', question: settings.texts.stop,
@@ -1468,6 +1780,10 @@ export async function openUsageLog(settings: UsageSettings) {
     },
     export(): Promise<UsageExport> {
       return queue(async () => {
+        if (settings.box) {
+          try { if (!await readNotice()) return { status: 'empty', file: usageExportName, entries: 0 }; }
+          catch { return { status: 'failed', file: usageExportName, entries: 0 }; }
+        }
         const result = await store.exportSnapshot();
         if (result.unusable) state = 'unusable';
         return result.reply;
@@ -1479,8 +1795,9 @@ export async function openUsageLog(settings: UsageSettings) {
         const current: UsageStatus = { enabled: enabled(), choice: offByChoice ? 'off' : 'none',
           writable: state === 'unusable' ? 'no' : state === 'usable' ? 'yes' : 'unknown', oldestDay: null, newestDay: null, rows: 0 };
         try {
-          const stored = await choice.read(() => choiceKnown);
+          const stored = await (boxChoice ?? choice).read(() => choiceKnown);
           current.choice = localOff || (stored.off ?? offByChoice) ? 'off' : 'none';
+          if (settings.box && !await readNotice()) return current;
           return { ...current, ...await store.statusRows() };
         } catch { return { ...current, writable: state === 'unchecked' ? 'unknown' : 'no' }; }
       });
@@ -1490,6 +1807,10 @@ export async function openUsageLog(settings: UsageSettings) {
       workspaceKnown ||= workspaceReady;
       if (workspaceReady && !(lockPlatform(settings) === 'linux' && !settings.explicit)) {
         try {
+          if (settings.box) {
+            await loadChoice();
+            if (!await readNotice()) return;
+          }
           if (!await permitted()) return;
           await loadChoice();
           const folders = resolveUsageFolders(settings);
@@ -1497,7 +1818,7 @@ export async function openUsageLog(settings: UsageSettings) {
             await queue(() => store.initialise(alive));
             if (state !== 'unusable' && alive() && enabled() && !offByChoice) state = 'usable';
           }
-        } catch { state = 'unusable'; }
+        } catch { if (!quietBeforeNotice()) state = 'unusable'; }
       }
     },
   };
@@ -1510,7 +1831,7 @@ const settingLabel = (value: unknown): value is string => text(value) && [...val
   value.trim() === value &&
   !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\u2028\u2029"\u00ab\u00bb\u201c-\u201f\u2033\u275d\u275e\u2e42\u301d-\u301f\uff02\u{1f676}-\u{1f678}]/u.test(value);
 
-export function familyTexts(serviceName: string, settingName?: { en: string; sv: string }): UsageTexts {
+export function familyTexts(serviceName: string, settingName?: { en: string; sv: string }): UsageTexts & { boxSetup: Words } {
   const named = settingName !== undefined;
   if (named) requireUsage(record(settingName) && exactFields(settingName, ['en', 'sv']), 'USAGE_SETTINGS_INVALID');
   // Read each name once, so a getter cannot pass the check with one value and reach a notice with another.
@@ -1536,6 +1857,11 @@ export function familyTexts(serviceName: string, settingName?: { en: string; sv:
     boxReminder: {
       en: `${on.en}the administrator of this box can read ${serviceName}'s usage log, which holds no content and no file names.`,
       sv: `${on.sv}den som administrerar den här boxen kan läsa användningsloggen för ${serviceName}, som inte innehåller något innehåll och inga filnamn.`,
+    },
+    // LEAD-PS's reading, overrulable by the owner: return before recording had in a box.
+    boxSetup: {
+      en: `${named ? `The setting "${en}" is on in this box: ` : 'Developer mode is on in this box: '}from now on ${serviceName} keeps a usage log of the calls you make here, with no content and no file names. The administrator of this box can read it and may send it to those who build ${serviceName}. You can say no at any time: ask to stop the usage log, and what has been written about you is removed.`,
+      sv: `${named ? `Inställningen "${sv}" är på i den här boxen: ` : 'Utvecklarläget är på i den här boxen: '}från och med nu för ${serviceName} en användningslogg över de anrop du gör här, utan innehåll och utan filnamn. Den som administrerar boxen kan läsa den och får skicka den vidare till dem som bygger ${serviceName}. Du kan säga nej när som helst: be om att stoppa användningsloggen, så tas det som har skrivits om dig bort.`,
     },
     // Describe an unconfirmed write and ask before continuing without the log.
     stop: {

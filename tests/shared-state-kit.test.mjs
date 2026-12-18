@@ -45,7 +45,9 @@ test('the real-process kit import closure matches its pinned source hashes', asy
   assert.equal(files.length, 35);
   for (const [, name, digest] of files) assert.equal(hash(await readFile(join(kitRoot, name))), digest, name);
   const artefacts = [...source.matchAll(/^\| `([^`]+\.json)` \| `([a-f0-9]{64})` \|$/gm)];
-  assert.equal(artefacts.length, 4);
+  assert.equal(artefacts.length, 8);
+  assert.deepEqual(artefacts.map(([, name]) => name).sort(), ['declaration-v0.0.18.schema.json', 'declaration-v0.0.19.schema.json', 'declaration-v0.0.42.schema.json', 'declaration-v0.0.45.schema.json',
+    'test/fixtures/declaration-v0.0.18/cases.json', 'test/fixtures/declaration-v0.0.19/cases.json', 'test/fixtures/declaration-v0.0.42/cases.json', 'test/fixtures/declaration-v0.0.45/cases.json']);
   for (const [, name, digest] of artefacts) assert.equal(hash(await readFile(join(kitRoot, name))), digest, name);
 });
 

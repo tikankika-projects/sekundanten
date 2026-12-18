@@ -13,6 +13,44 @@ import { workspaceExtension } from "../dist/workspace-contract.js";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
+test('file revisions bind the complete raw bytes for empty, BOM, binary and ranged reads', async t => {
+  const { reader, put } = await fixture(t);
+  for (const [name, bytes] of [
+    ['empty.txt', Buffer.alloc(0)],
+    ['bom.md', Buffer.from('\ufeff# Fabricated\r\n')],
+    ['opaque.bin', Buffer.from([0, 0xff, 0x41, 0x42])],
+  ]) {
+    await put(name, bytes);
+    for (const range of [undefined, { offset: 0, length: Math.min(1, bytes.length) }]) {
+      const reply = await reader.read({ ref: workspaceReadRef(name), ...(range ? { range } : {}) });
+      assert.equal(reply.ok, true);
+      assert.equal(reply.revision, hash(bytes));
+      assert.equal(reply.revision, reply.sha256);
+      assert.match(reply.revision, /^[a-f0-9]{64}$/);
+      assert.equal(Object.hasOwn(reply, 'revisionUnavailable'), false);
+    }
+  }
+  await put('bom.md', 'Changed fabricated bytes.');
+  assert.equal((await reader.read({ ref: workspaceReadRef('bom.md') })).revision, hash('Changed fabricated bytes.'));
+});
+
+test('a revision beyond the hashing bound has an explicit reason and supplied person text', async t => {
+  const { reader, put } = await fixture(t, { hashLimit: 3 });
+  await put('above.txt', 'four');
+  for (const range of [undefined, { offset: 1, length: 1 }]) {
+    const reply = await reader.read({ ref: workspaceReadRef('above.txt'), ...(range ? { range } : {}) });
+    assert.equal(reply.ok, true);
+    assert.equal(reply.revision, null);
+    assert.equal(reply.sha256, null);
+    assert.equal(reply.revisionUnavailable.reason, 'HASH_LIMIT');
+    assert.equal(reply.revisionUnavailable.limitBytes, 3);
+    assert.match(reply.revisionUnavailable.personTexts.en, /revision.*read limit/);
+    assert.ok(reply.revisionUnavailable.personTexts.sv.length > 0);
+    assert.equal(reply.personView.firstSentence, '/revisionUnavailable/personTexts');
+  }
+  assert.throws(() => new WorkspaceRead('instance', async () => undefined, { hashLimit: workspaceHashLimit + 1 }));
+});
+
 test('XML and every opaque read are inert attachments, regardless of suffix', async t => {
   const { reader, put } = await fixture(t);
   for (const name of ['document.xml', 'opaque.bin', 'opaque.unknown', 'opaque']) {

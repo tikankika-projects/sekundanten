@@ -1,6 +1,7 @@
 import { isUuid } from './own-work-document.js';
 
-const writers = new Set(['own_work_create', 'own_work_commit', 'own_work_operation_recover', 'material_add_sek', 'course_folder_create']);
+const writers = new Set(['own_work_create', 'own_work_commit', 'own_work_operation_recover', 'material_add_sek', 'course_folder_create',
+  'ai_request_add_sek', 'ai_request_add_workspace_sek', 'memo_add_sek', 'ai_request_done_sek', 'ai_request_drop_sek']);
 const liveCalls = new Map<string, number>();
 
 /** Only ids are retained; simultaneous calls using one id remain live until the last handler settles. */

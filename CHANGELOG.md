@@ -1,6 +1,19 @@
 # Changelog
 
-All notable changes to Sekundanten are recorded here. “Box” names the read-only connection to your local folder.
+All notable changes to Sekundanten are recorded here. “Box” names the connection that keeps ordinary study files read-only, supports bounded notes writes and records method deliveries in the folder’s delivery log.
+
+## [Unreleased]
+
+## [0.0.36] - 2026-12-16
+
+- First local and box set-up adds a practice course with four made-up texts; adopting an existing folder adds nothing. A removed practice course is not restored by later starts or set-up. Box set-up also accepts a valid current local study folder with all its recorded folders present, without changing its contents or records.
+- Box connections deliver method support and Teori and record deliveries while keeping ordinary study files read-only. The shell offers AI-request and memo saving, request/memo lists, request dropping and the read-only “About Sekundanten” service course. Box AI-client connections offer next-step and request/memo reads and request done/drop; direct local AI-client connections offer those reads and dispositions plus memo saving. The box introduction explains server storage and delivery logging. Shell and default box connections declare amendment 0.0.45; the separate opt-in elements profile (`--box-shape elements`) declares 0.0.49. Box routes bind the launcher's folder independently of saved pointers; a separate set-up entry prepares and recovers box folders from pinned Git source.
+- Text imports accept exact UTF-8 content, preserving bytes, spaces and line endings. The file type is optional: Sekundanten derives it from the file name and bytes, or refuses without saving if unclear. New import receipts report the stored file type; earlier receipts stay unchanged. Import records written by this version carry version markers and cannot be read by earlier versions after a downgrade.
+- Declared actions have input labels per language, with English schema titles and single-field authorship-choice labels. NOVA shows “Studiemappen” and “Teori”, or “Study folder” and “Theory”. Claude Desktop and ChatGPT installation files include the connection details NOVA needs for an unpacked release. Complete source checkouts can start after compilation with tsc alone.
+- Developer mode is on by default in the Claude Desktop test files, the developer ChatGPT archive and new source-connection examples on every supported platform. The plain ChatGPT archive keeps logging off. You can choose logging off; existing connections keep their setting. Usage logging also covers bridged local AI-client and local shell connections after a study folder has been chosen. The supplied `box` and `box-developer` placements keep usage logging off; explicit box launches with `--service-mode developer` and `--usage-log-dir` can log after the notice is delivered through the AI-client connection. Stopping that log requests removal of stored entries.
+- If a study folder has moved or is missing, you can reconnect an existing folder or choose a new one. Recovery proposals and refusals write nothing; reconnecting requires a fresh yes and never recreates the missing folder. Usage-log status and the choice to stop logging remain available while the study folder is missing. Clearer messages explain the connection and recovery choices. Corrected tool annotations describe which calls can write and which act on the study folder.
+- Guidance clarifies that 0.0.34 was not released separately and its changes first reach users in 0.0.35; the 0.0.35 code has had no complete Windows rerun or standard-account run. Windows guidance identifies NOVA's Reader as the component corrected in 0.0.35. ChatGPT updating guidance links directly to the Windows usage-log copying step and names the default folder. Usage-log status explains that an unreadable logging choice is shown as off.
+- The 0.0.36 installation files have not yet been tried by hand in Claude Desktop or ChatGPT on macOS or Windows.
 
 ## [0.0.35] - 2026-12-03
 

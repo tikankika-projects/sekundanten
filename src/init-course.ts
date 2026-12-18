@@ -11,6 +11,7 @@ import { supportedLocation, unsupportedDrive } from './platform.js';
 import { loadCourseLayout, type CourseLayout } from './course-layout.js';
 import { loadCourseKinds } from './course-kinds.js';
 import { mkdir } from "node:fs/promises";
+import { randomUUID } from 'node:crypto';
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -37,6 +38,11 @@ export type CourseReply = z.infer<typeof courseReplySchema>;
 const recordSchema = z.object({ format: z.literal("sek-course-1"), name: z.string(), workspace: z.string() });
 const REQUEST = new Set(["workspaceRef", "name", "operationId", "confirm"]);
 const reservedCourseNameKey = (name: string) => name.normalize('NFC').normalize('NFKC').toUpperCase().toLowerCase();
+/** Pinned service content installed as part of the already authorised workspace creation. Never accepted from a tool. */
+interface InitialCourseContent {
+  label: { sv: string; en: string };
+  files: { path: string; bytes: Buffer }[];
+}
 interface Basis {
   RESERVATION: string;
   safePath(path: unknown): boolean;
@@ -110,7 +116,14 @@ export class CourseInit {
     return reply;
   }
 
-  private async runOnce(root: string | undefined, request: unknown, askHost: AskCourse | undefined): Promise<CourseReply> {
+  /** Workspace provisioning uses the same validation, exclusive publication and final course record as ordinary courses. */
+  createForSetup(root: string, workspaceRef: string, name: string, content: InitialCourseContent): Promise<CourseReply> {
+    const reply = this.pending.then(() => this.runOnce(root, { workspaceRef, name, operationId: randomUUID() }, undefined, content));
+    this.pending = reply.catch(() => undefined);
+    return reply;
+  }
+
+  private async runOnce(root: string | undefined, request: unknown, askHost: AskCourse | undefined, initial?: InitialCourseContent): Promise<CourseReply> {
     const b = this.basis, c = this.config, created: string[] = [];
     const syncDirectory = b.syncDirectory;
     let ref: string | null = null, version = c.version, course: CourseReply["course"], writing = false;
@@ -174,22 +187,29 @@ export class CourseInit {
       } catch (error) { if (unsupportedDrive(error)) return reply(false, "DRIVE_UNSUPPORTED"); return reply(false, "TEMPLATE_MISSING", { step: "template:" + copy.template,
         personTexts: courseTemplateMissing(copy.template) }); }
     }
-    // Her explicit yes, as the basis enforces it: a token this process issued, else the host's answer. A bare true never creates.
-    let confirmedBy: "host" | "token";
-    if (validated.confirm === true) return reply(false, "CONFIRMATION_TOKEN_REQUIRED");
-    if (typeof validated.confirm === "string") {
-      const issued = this.tokens.get(root);
-      if (!issued || issued.ref !== ref || issued.name !== name || !b.sameToken(issued.token, validated.confirm)) return reply(false, "CONFIRMATION_INVALID");
-      this.tokens.delete(root); confirmedBy = "token";
-    } else if (askHost) {
-      let answer;
-      try { answer = await askHost({ workspaceRef: ref, name }); } catch { return reply(false, "UNKNOWN", { step: "confirmation" }); }
-      if (answer !== "accept") return reply(false, "DECLINED");
-      confirmedBy = "host";
-    } else {
-      const token = b.newToken();
-      this.tokens.set(root, { token, ref, name });
-      return reply(false, "NEEDS_CONFIRMATION", { confirmation: { token } });
+    if (initial && (new Set(initial.files.map(file => file.path)).size !== initial.files.length || initial.files.some(file =>
+      !b.safePath(file.path) || !/^(?:notes|texts|saved|anteckningar|texter|sparat)\/[^/]+\.md$/.test(file.path) ||
+      (!this.layout.folders.includes(dirname(file.path)) && !['anteckningar', 'texter', 'sparat'].includes(dirname(file.path))) ||
+      copies.some(copy => copy.path === file.path))))
+      return reply(false, 'LAYOUT_INVALID');
+    // Provisioning content belongs to the authorised first set-up. Other courses require their own explicit yes.
+    let confirmedBy: "host" | "token" | undefined;
+    if (!initial) {
+      if (validated.confirm === true) return reply(false, "CONFIRMATION_TOKEN_REQUIRED");
+      if (typeof validated.confirm === "string") {
+        const issued = this.tokens.get(root);
+        if (!issued || issued.ref !== ref || issued.name !== name || !b.sameToken(issued.token, validated.confirm)) return reply(false, "CONFIRMATION_INVALID");
+        this.tokens.delete(root); confirmedBy = "token";
+      } else if (askHost) {
+        let answer;
+        try { answer = await askHost({ workspaceRef: ref, name }); } catch { return reply(false, "UNKNOWN", { step: "confirmation" }); }
+        if (answer !== "accept") return reply(false, "DECLINED");
+        confirmedBy = "host";
+      } else {
+        const token = b.newToken();
+        this.tokens.set(root, { token, ref, name });
+        return reply(false, "NEEDS_CONFIRMATION", { confirmation: { token } });
+      }
     }
     // The course folder is created exclusively; its record is written last, so a folder without it is not a course.
     let step = "course", metadataUnavailable = false;
@@ -208,6 +228,8 @@ export class CourseInit {
         const descendants = this.layout.copies.filter(copy => copy.path.startsWith(path + '/'));
         return !descendants.length || descendants.some(copy => copies.includes(copy));
       });
+      // Pinned localised content may use its own ordinary folders beside the standard course layout.
+      for (const file of initial?.files ?? []) if (!folders.includes(dirname(file.path))) folders.push(dirname(file.path));
       for (const path of folders.sort((x, y) => depth(x) - depth(y))) {
         step = "folder:" + path;
         await b.still(guards); await mkdir(join(target, path), { mode: 0o700 }); created.push(`${folder}/${path}`);
@@ -221,6 +243,14 @@ export class CourseInit {
         if (process.platform === 'win32' || process.platform === 'linux') await publishFile(join(target, copy.path), bytes, { renamed: () => { created.push(`${folder}/${copy.path}`); publishedUsageEdit('added', 'method'); }, synchronise: () => syncDirectory(dirname(join(target, copy.path))) });
         else { await b.exclusive(join(target, copy.path), bytes); created.push(`${folder}/${copy.path}`); publishedUsageEdit('added', 'method'); await b.syncDirectory(dirname(join(target, copy.path))); }
         files.push({ path: copy.path, template: copy.template, sha256: b.digest(bytes) });
+      }
+      for (const file of initial?.files ?? []) {
+        step = 'content:' + file.path;
+        const contentGuards = [...guards, await b.directory(join(target, dirname(file.path)))];
+        await publishGuardedFile(join(target, file.path), file.bytes, {
+          verify: () => b.still(contentGuards), renamed: () => { created.push(`${folder}/${file.path}`); publishedUsageEdit('added', 'unknown'); },
+          synchronise: () => b.syncDirectory(dirname(join(target, file.path))),
+        });
       }
       step = "manifest";
       const manifestGuards = [...guards];
@@ -239,7 +269,8 @@ export class CourseInit {
       const createdAt = new Date().toISOString();
       // Course setup, like the production save tools, acts for the learner; input cannot select an actor.
       const courseRecord = { ps: metadataBlock('system', 'learner', validated.operationId, createdAt),
-        format: "sek-course-1", layout: this.layout.layout, name, workspace: ref, createdAt, copies: files };
+        format: "sek-course-1", layout: this.layout.layout, name, workspace: ref, createdAt, copies: files,
+        ...(initial ? { label: initial.label } : {}) };
       await b.still(guards);
       if (process.platform === 'win32' || process.platform === 'linux') await publishFile(join(target, this.layout.record), Buffer.from(JSON.stringify(courseRecord, null, 2) + "\n"),
         { renamed: () => { created.push(`${folder}/${this.layout.record}`); }, synchronise: () => syncDirectory(dirname(join(target, this.layout.record))) });
@@ -251,7 +282,7 @@ export class CourseInit {
     } catch (error) { return unsupportedDrive(error) ? reply(false, "DRIVE_UNSUPPORTED") : reply(false, "UNKNOWN", { step }); }
     course = { name, folder, state: "created" };
     confirmedRegisterWrite(root, `${folder}/${this.layout.record}`);
-    return reply(true, undefined, { confirmedBy,
+    return reply(true, undefined, { ...(confirmedBy ? { confirmedBy } : {}),
       ...(metadataUnavailable ? { step: 'manifest', metadataWarning: 'METHOD_MANIFEST_UNAVAILABLE' as const } : {}) });
   }
 

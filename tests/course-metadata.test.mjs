@@ -108,7 +108,8 @@ test('manifest publication failure does not refuse setup and is logged without a
   assert.equal((await f.init.describe(f.root)).ok, true);
   const deadline = Date.now() + testTime(5000);
   for (;;) {
-    const lines = await rows(join(f.root, '_system/logs/calls.jsonl'), { completeLinesOnly: true });
+    const lines = await rows(join(f.root, '_system/logs/calls.jsonl'), { completeLinesOnly: true })
+      .catch(error => { if (error.code === 'ENOENT') return []; throw error; });
     if (lines.some(line => line.tool === 'init_workspace_sek' && line.code === 'METHOD_MANIFEST_UNAVAILABLE' && line.outcome === 'ok')) break;
     assert.ok(Date.now() < deadline, 'Successful setup must log its metadata warning'); await pause(10);
   }

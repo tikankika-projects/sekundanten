@@ -1,3 +1,5 @@
+import { personLabelsEvidence } from './contract-processes/amendment024.mjs';
+import { assertLabelledActions, expectedFieldLabels } from './field-labels.mjs';
 import { shellObserver } from './shell-observer.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -58,7 +60,7 @@ test('course overview is a declared read with a strict titled course input', asy
   }
   assert.deepEqual(tool.inputSchema.required, ['course']);
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ['course']);
-  assert.equal(tool.inputSchema.properties.course.title, 'Kursmapp / Course folder');
+  assert.equal(tool.inputSchema.properties.course.title, 'Course folder');
   assert.equal(tool.inputSchema.properties.course.maxLength, 4096);
   assert.equal(tool.outputSchema.properties.ownFoldersTruncated.type, 'boolean');
   assert.equal(tool.outputSchema.properties.ownFolders.maxItems, 200);
@@ -95,7 +97,8 @@ function walk(schema, root = true) {
   for (const key of ['$ref', 'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else']) assert.equal(Object.hasOwn(schema, key), false, key);
   for (const property of Object.values(schema.properties ?? {})) {
     assert.equal(typeof property.title, 'string');
-    assert.ok(property.title.includes(' / '), 'Both Swedish and English titles are supplied');
+    assert.ok(property.title.trim());
+    assert.doesNotMatch(property.title, / \/ /, 'Schema titles use the English fallback only');
     walk(property, false);
   }
   for (const [key, child] of Object.entries(schema)) {
@@ -303,22 +306,30 @@ test('component listing controls offer bilingual folder opening and only referen
 // C18:28 and :83 permit exact whole-native schemas outside the closed subset.
 // Explicit exceptions only: a newly offered tool still needs the bounded-form review.
 const nativeFormExceptions = new Map([
-  ['init_workspace_sek', 'Native root/location/confirmation fields are untitled; confirm is a boolean-or-string union.'],
-  ['upgrade_workspace_sek', 'Native confirmation admission is loose and untitled; the operation validates it.'],
-  ['init_context_sek', 'Native context admission is loose and untitled; the context runner validates it.'],
-  ['init_course', 'Native course admission is loose and untitled; the course runner validates it.'],
-  ['material_add_sek', 'Native import admission is loose and untitled; material-add validates exact bytes and fields.'],
-  ['own_work_list', 'Native workspace reference input is transformed and has no bilingual title.'],
-  ['own_work_read', 'Native target is a nested service/workspace/object reference without bilingual titles.'],
-  ['own_work_commit', 'Native target and block/property changes use untitled nested objects, arrays and a property map.'],
-  ['own_work_operation_read', 'Native historical target/id schema has no bilingual field titles.'],
-  ['own_work_operation_recover', 'Native recovery shares the same untitled target/id schema as historical reads.'],
+  ['init_workspace_sek', 'Native confirm is a boolean-or-string union.'],
+  ['upgrade_workspace_sek', 'Native confirmation admission is loose; the operation validates it.'],
+  ['init_context_sek', 'Native context admission is loose; the context runner validates it.'],
+  ['init_course', 'Native course admission is loose; the course runner validates it.'],
+  ['material_add_sek', 'Native import admission is loose; material-add validates exact bytes and fields.'],
+  ['own_work_list', 'Native workspace reference input is transformed.'],
+  ['own_work_read', 'Native target is a nested service/workspace/object reference.'],
+  ['own_work_commit', 'Native target and block/property changes use nested objects, arrays and a property map.'],
+  ['own_work_operation_read', 'Native historical lookup uses the target/id schema.'],
+  ['own_work_operation_recover', 'Native recovery shares the target/id schema with historical reads.'],
 ]);
 function validateDeclaredForm(action, tools) {
   assert.deepEqual(action.inputSchema, tools.find(tool => tool.name === action.tool)?.inputSchema, action.tool);
   new Ajv().compile(action.inputSchema);
   if (!nativeFormExceptions.has(action.tool)) walk(action.inputSchema);
 }
+test('bounded forms refuse oneOf enum alternatives', () => {
+  walk({ enum: ['a'] }, false);
+  for (const schema of [{ oneOf: [{ const: 'fabricated' }] },
+    { enum: ['a'], oneOf: [{ const: 'a', title: 'Val / Value' }] },
+    { enum: ['a'], oneOf: [{ const: 'b', title: 'Val / Value' }] },
+    { enum: ['a'], oneOf: [{ const: 'a', title: 'Value', type: 'string' }] }]) assert.throws(() => walk(schema, false));
+});
+
 test('an unlisted tool is refused by the bounded-form test even with an equal native schema', () => {
   const inputSchema = { type: 'object', properties: { value: { type: 'string' } } };
   assert.throws(() => validateDeclaredForm({ tool: 'fabricated_unlisted_native', inputSchema },
@@ -400,7 +411,12 @@ test('served declarations retain the original actions and scope operations apart
   const complete = operation => ({ ...operation, label: typeof operation.label === 'string'
     ? { sv: operation.label, en: reviewedLabels[operation.label] } : operation.label, tool: operation.tool ?? operation.name,
     kind: reads.has(operation.name) ? 'read' : 'operation',
-    inputSchema: tools.find(tool => tool.name === (operation.tool ?? operation.name)).inputSchema });
+    inputSchema: tools.find(tool => tool.name === (operation.tool ?? operation.name)).inputSchema,
+    ...(operation.name === 'material.add' ? { fieldValueLabels: { encoding: { base64: { sv: 'Base64', en: 'Base64' }, 'utf-8': { sv: 'UTF-8-text', en: 'UTF-8 text' } }, '/source/kind': { own: { sv: 'Mitt eget material', en: 'My own material' }, excerpt: { sv: 'Utdrag ur en källa', en: 'Excerpt from a source' } } } } : {}),
+    ...(operation.name === 'own_work_create' ? { fieldValueLabels: { stated: {
+      learner: { sv: 'Jag', en: 'Me' }, ai: { sv: 'AI', en: 'AI' }, source: { sv: 'En källa', en: 'A source' },
+      mixed: { sv: 'Blandat', en: 'Mixed' }, unknown: { sv: 'Osäkert', en: 'Unsure' },
+    } } } : {}) });
   baseline.actions.push({ ...complete({ name: 'course_folder_create',
     label: { sv: 'Skapa en mapp i kursen', en: 'Create a folder in the course' } }), operationIdField: 'operationId', effectClass: 'change' });
   for (const scope of baseline.operations) scope.operations = scope.operations.map(operation => complete({ ...operation,
@@ -433,6 +449,8 @@ test('served declarations retain the original actions and scope operations apart
     assert.deepEqual(inputSchema.properties.kind, { type: 'string', maxLength: 64 });
     assert.deepEqual(inputSchema.required, ['course', 'name', 'operationId']);
   }
+  // Add only the reviewed language maps, after the historical schema corrections above.
+  schemas(baseline, (schema, action) => { action.fieldLabels = expectedFieldLabels(schema, action.tool ?? action.name); });
   assert.deepEqual(actual, originalDeclarations({ ...baseline, scopes: baseline.operations }));
 });
 
@@ -469,4 +487,75 @@ test('read-only Reader declares only offered tools, with Teori and standing look
   const lookups = f.after.scopes.flatMap(scope => scope.operations).filter(action => action.tool === 'operation_lookup_sek');
   assert.equal(lookups.length, 1);
   assert.equal(lookups[0].kind, 'read');
+});
+
+for (const readOnly of [false, true]) test(`offered actions carry person labels for every object input and enum: readOnly ${readOnly}`, async t => {
+  const f = await connect(t, 'local', true, readOnly);
+  const tools = (await f.reader.listTools()).tools;
+  for (const description of [f.before, f.after]) {
+    assertLabelledActions(description, tools);
+    for (const language of ['sv', 'en']) {
+      const selected = { ...description, language, personLanguage: language };
+      assert.equal(personLabelsEvidence({ description: selected, reading: selected, tools }).fault, null);
+    }
+  }
+  assertLabelledActions(f.initialised, (await f.client.listTools()).tools);
+  const actions = f.after.scopes.flatMap(scope => scope.operations ?? []);
+  for (const name of ['own_work_list', 'own_work_read', 'own_work_operation_read']) {
+    const action = actions.find(action => action.tool === name);
+    assert.ok(action, name);
+    for (const property of Object.values(action.inputSchema.properties)) assert.ok(property.title, name);
+  }
+  if (!readOnly) {
+    const action = actions.find(action => action.tool === 'own_work_create');
+    assert.deepEqual(Object.keys(action.fieldValueLabels.stated), ['learner', 'ai', 'source', 'mixed', 'unknown']);
+    const request = { operationId: randomUUID(), title: 'Constructed label check', text: 'Fabricated text.', stated: 'source' };
+    const saved = await call(f.client, action.tool, request);
+    assert.equal(saved.state, 'confirmed');
+    const read = await call(f.client, 'own_work_read', { target: saved.target });
+    assert.equal(read.document.blocks[0].stated, 'source', 'Labels never replace authored values');
+  }
+});
+
+test('authorship enums inside array items stay plain enums without array pointers', async t => {
+  const f = await connect(t), tools = (await f.client.listTools()).tools;
+  const create = tools.find(tool => tool.name === 'own_work_create').inputSchema;
+  const commit = tools.find(tool => tool.name === 'own_work_commit').inputSchema;
+  const expected = ['learner', 'ai', 'source', 'mixed', 'unknown'];
+  for (const property of [create.properties.moreParts.items.properties.stated,
+    commit.properties.changes.properties.blocks.items.properties.stated,
+    commit.properties.changes.properties.blocks.items.properties.moreParts.items.properties.stated]) {
+    assert.deepEqual(property.enum, expected);
+    assert.equal(Object.hasOwn(property, 'oneOf'), false);
+    assert.equal(property.title, 'Stated authorship');
+    const validate = new Ajv().compile(property);
+    for (const value of expected) assert.equal(validate(value), true);
+    assert.equal(validate('fabricated-unsupported-value'), false);
+  }
+  for (const action of f.after.scopes.flatMap(scope => scope.operations ?? []))
+    for (const key of Object.keys(action.fieldValueLabels ?? {})) assert.doesNotMatch(key, /moreParts|blocks/);
+});
+
+test('box offered actions carry person labels too', async t => {
+  const f = await connect(t, 'box');
+  const tools = (await f.reader.listTools()).tools;
+  for (const description of [f.before, f.after]) {
+    assertLabelledActions(description, tools);
+    for (const language of ['sv', 'en']) {
+      const selected = { ...description, language, personLanguage: language };
+      assert.equal(personLabelsEvidence({ description: selected, reading: selected, tools }).fault, null);
+    }
+    const actions = description.scopes.flatMap(scope => scope.operations ?? []);
+    for (const tool of ['workspace_tree_sek', 'file_read_sek', 'support_discover', 'support_prepare', 'method_read_sek'])
+      assert.ok(actions.some(action => action.tool === tool), tool);
+  }
+});
+
+test('context reply output validation preserves per-language action fields', async t => {
+  const f = await connect(t), tools = (await f.client.listTools()).tools;
+  const reply = await call(f.client, 'init_context_sek', {
+    workspaceRef: f.initialised.workspace.ref, operationId: randomUUID(), confirm: false,
+  });
+  assert.ok(reply.actions.some(action => action.tool === 'support_prepare'));
+  assertLabelledActions(reply, tools);
 });

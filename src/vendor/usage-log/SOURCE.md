@@ -1,8 +1,8 @@
 Source repository: the shared-code maintainer's repository
 Source path: modules/usage-log/
-Source commit: 2f0e81bc95590ba9b9a7bf03a7cd6d12563671b3
-Date copied: 2026-12-02
-Declaration version copied: usage-log-0.0.7
+Source commit: 937e669888599bb90d7a51a1bb552aa82e20acf4
+Date copied: 2026-12-10
+Declaration version copied: usage-log-0.0.11
 SHA-256 manifest: usage-log.sha256
 Copy rule: Never edit this copy in place. Changes come from the shared-code
 maintainer through a reviewed new version.

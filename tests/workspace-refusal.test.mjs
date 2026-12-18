@@ -14,7 +14,7 @@ import { OwnWorkStore } from '../dist/own-work-store.js';
 import { WorkspaceRead, workspaceReadRef } from '../dist/workspace-read.js';
 import { createServer } from '../dist/server.js';
 import { driveUnsupported, usageExportTexts } from '../dist/person-texts.js';
-import { chosenRootFixture, checkoutDiagnostics, credentialEnvironment } from './helpers.mjs';
+import { chosenRootFixture, checkoutDiagnostics, credentialEnvironment, methodTools } from './helpers.mjs';
 
 const fs = createRequire(import.meta.url)('node:fs/promises');
 const identity = { name: 'fabricated', version: 'fabricated', build: 'a'.repeat(64) };
@@ -143,12 +143,28 @@ const inspect=fs.lstat;fs.lstat=async(name,...args)=>{if(String(name)===${JSON.s
   const store=await OwnWorkStore.connectFolder(root,'Eget material',made.workspace.ref);
   const saved=await store.create({operationId:randomUUID(),title:'Fabricated preserved text',text:'Fabricated original text.\n'},'learner');assert.equal(saved.state,'confirmed');
   const document=await store.read(saved.target,'learner'),before=await fs.readFile(join(root,'Eget material',saved.name));
-  const requests={sekundanten_start:{},usage_export_sek:{},usage_log_status_sek:{},support_discover:{},support_prepare:{id:discovered.available[0].id,releaseIdentity:discovered.releaseIdentity},method_read_sek:{id:discovered.available[0].id,releaseIdentity:discovered.releaseIdentity},
+  const requests={...(mode==='box'&&route==='shell'?{service_course_read_sek:{scopeRef:'scope:workspace',componentId:'service-course'}}:{}),sekundanten_start:{},usage_export_sek:{},usage_log_status_sek:{},support_discover:{},support_prepare:{id:discovered.available[0].id,releaseIdentity:discovered.releaseIdentity},method_read_sek:{id:discovered.available[0].id,releaseIdentity:discovered.releaseIdentity},
     init_workspace_sek:{location:root},describe_workspace_sek:{},upgrade_workspace_sek:{},init_context_sek:{workspaceRef:made.workspace.ref},init_course:{workspaceRef:made.workspace.ref,operationId:randomUUID(),name:'Fabricated course'},
     course_folder_create:{course:'kurser/Fabricated course',name:'Fabricated folder',operationId:randomUUID()},course_overview:{course:'kurser/Fabricated course'},
     material_add_sek:{under:workspaceReadRef('Osorterat'),operationId:randomUUID(),name:'Fabricated.txt',mediaType:'text/plain',content:Buffer.from('Fabricated bytes.\n').toString('base64')},operation_lookup_sek:{operationId:saved.operationId},workspace_tree_sek:{},file_read_sek:{ref:workspaceReadRef('Fabricated.txt')},workspace_file_sek:{ref:workspaceReadRef('Fabricated.txt')},
     own_work_describe:{},own_work_list:{workspaceId:made.workspace.ref},own_work_read:{target:saved.target},own_work_create:{operationId:randomUUID(),title:'Fabricated refused text',text:'Fabricated retained draft.\n'},own_work_commit:{target:saved.target,operationId:randomUUID(),expectedRevision:document.revision,changes:{blocks:[{id:document.blocks[0].id,text:'Fabricated retained edit.\n'}]}},own_work_operation_read:{target:saved.target,operationId:randomUUID()},own_work_operation_recover:{target:saved.target,operationId:randomUUID()}};
-  const expected=mode==='box'?['describe_workspace_sek','workspace_tree_sek','file_read_sek','workspace_file_sek']:Object.keys(requests).filter(name=>route==='client'?name!=='describe_workspace_sek':!['init_workspace_sek','upgrade_workspace_sek','init_context_sek','init_course','usage_export_sek','usage_log_status_sek'].includes(name));
+  const notesOffered=!readOnly&&(mode==='box'||route==='client');
+  const notes=notesOffered?{
+    ...(mode==='box'&&route==='shell'?{
+    ai_request_add_sek:{workspaceRef:made.workspace.ref,ref:workspaceReadRef('Fabricated.txt'),expectedRevision:'a'.repeat(64),range:null,text:'Fabricated request',operationId:randomUUID()},
+    ai_request_add_workspace_sek:{workspaceRef:made.workspace.ref,scope:'scope:workspace',text:'Fabricated request',operationId:randomUUID()},
+    }:{}),
+    ...(route==='shell'||mode==='local'?{
+    memo_add_sek:{workspaceRef:made.workspace.ref,text:'Fabricated memo',operationId:randomUUID()},
+    }:{}),
+    ai_request_drop_sek:{workspaceRef:made.workspace.ref,ref:workspaceReadRef('Fabricated.txt'),expectedRevision:'a'.repeat(64),operationId:randomUUID()},
+    ...(route==='client'?{
+      ai_request_done_sek:{workspaceRef:made.workspace.ref,ref:workspaceReadRef('Fabricated.txt'),expectedRevision:'a'.repeat(64),operationId:randomUUID()},next_step_sek:{},
+    }:{}),
+    ai_requests_read_sek:{scopeRef:'scope:workspace',componentId:'ai-requests'},memos_read_sek:{scopeRef:'scope:workspace',componentId:'memos'},
+  }:{};
+  Object.assign(requests,notes);
+  const expected=mode==='box'?[...methodTools,'describe_workspace_sek','workspace_tree_sek','file_read_sek','workspace_file_sek',...Object.keys(notes),'operation_lookup_sek',...(route==='shell'?['service_course_read_sek']:[])]:Object.keys(requests).filter(name=>route==='client'?name!=='describe_workspace_sek':!['init_workspace_sek','upgrade_workspace_sek','init_context_sek','init_course','usage_export_sek','usage_log_status_sek'].includes(name));
   assert.deepEqual(names,expected.filter(name=>!readOnly||!['own_work_create','course_folder_create','own_work_commit','own_work_operation_recover','material_add_sek'].includes(name)).sort(),'Every offered tool needs a valid fault request');
   await fs.writeFile(trigger,'Fabricated armed fault.\n');
   for(const name of names){

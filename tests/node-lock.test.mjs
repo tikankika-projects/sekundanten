@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
+import filesystem, { chmod, lstat, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -44,9 +45,37 @@ for (const platform of ['linux']) test(`${platform} selection leaves the Python 
   await assert.rejects(lstat(join(root, 'workspace.lock')), { code: 'ENOENT' });
 });
 
-test('macOS capability self-check proves independent-process exclusion', native, async () => {
+test('macOS capability self-check observes exclusion between separate opens', native, async () => {
   assert.equal(await initialiseNodeLock(), true);
   assert.equal(await probeNodeLock(constants.O_RDWR | constants.O_CREAT | constants.O_NONBLOCK), false, 'An ignored exclusive flag must disable the route');
+});
+
+for (const outcome of ['EAGAIN', 'EWOULDBLOCK', 'success', 'EACCES', 'EINVAL', 'EIO', 'unknown', 'first-open', 'verify', 'close', 'contention-close', 'contention-rm'])
+test(`macOS probe checks the second open and cleans up after ${outcome}`, native, async () => {
+  const original = filesystem.open, originalRm = filesystem.rm, handles = [];
+  let pathname, attempts = 0;
+  filesystem.open = async (name, flags, mode) => {
+    pathname = String(name); attempts++;
+    if (outcome === 'first-open' || attempts === 2 && outcome !== 'success' && outcome !== 'close')
+      throw outcome === 'unknown' ? new Error('Fabricated unknown outcome') : io(outcome === 'first-open' || outcome.startsWith('contention-') ? 'EAGAIN' : outcome);
+    // Let an ignored exclusive flag simulate an unexpectedly successful second open.
+    const handle = await original(name, attempts === 2 ? constants.O_RDWR : flags, mode);
+    handles.push(handle);
+    if (outcome === 'verify') handle.stat = async () => { throw io('EIO'); };
+    if (outcome === 'close' || outcome === 'contention-close') {
+      const close = handle.close.bind(handle);
+      handle.close = async () => { await close(); throw io('EIO'); };
+    }
+    return handle;
+  };
+  if (outcome === 'contention-rm') filesystem.rm = async (...args) => { await originalRm(...args); throw io('EIO'); };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await probeNodeLock(), ['EAGAIN', 'EWOULDBLOCK'].includes(outcome));
+    assert.equal(attempts, ['first-open', 'verify'].includes(outcome) ? 1 : 2);
+    assert.ok(handles.every(handle => handle.fd === -1), 'Every opened descriptor is closed');
+    await assert.rejects(lstat(resolve(pathname, '..')), { code: 'ENOENT' });
+  } finally { filesystem.open = original; filesystem.rm = originalRm; syncBuiltinESMExports(); }
 });
 
 test('macOS owns the unchanged regular file and a second Node process is refused immediately', native, async t => {
@@ -215,7 +244,7 @@ test('macOS private diagnostics ignore an abandoned directory lock without Pytho
   assert.deepEqual(JSON.parse(await readFile(diagnostics.path, 'utf8')), row);
 });
 
-test('an inconclusive Node-lock probe is retried while a successful independent-process proof is cached', async () => {
+test('an inconclusive Node-lock probe is retried while a successful capability check is cached', async () => {
   let calls = 0;
   const first = Promise.withResolvers();
   const capability = nodeLockCapability(async () => { calls++; return calls === 1 ? first.promise : true; });

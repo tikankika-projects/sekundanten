@@ -98,9 +98,13 @@ test('settings refuse blank text in either language for each notice', () => {
   }
 });
 
-test('UsageTexts requires exactly five notices and both languages', () => {
+test('UsageTexts accepts the five earlier notices or those and boxSetup, with both languages', () => {
   const texts = familyTexts('Fabricated Service');
-  assert.deepEqual(Object.keys(texts).sort(), ['boxReminder', 'offByChoice', 'reminder', 'start', 'stop']);
+  assert.deepEqual(Object.keys(texts).sort(), ['boxReminder', 'boxSetup', 'offByChoice', 'reminder', 'start', 'stop']);
+  const { boxSetup, ...earlier } = texts;
+  assert.doesNotThrow(() => checkUsageSettings(settings({ texts: earlier })));
+  assert.doesNotThrow(() => checkUsageSettings(settings({ texts })));
+  for (const language of ['en', 'sv']) refuses(settings({ texts: { ...texts, boxSetup: { ...boxSetup, [language]: ' ' } } }));
   refuses(settings({ texts: { ...texts, other: texts.start } }));
   const { start, ...missing } = texts;
   refuses(settings({ texts: missing }));
@@ -141,9 +145,62 @@ test('familyTexts fills both placeholders and explains the logging choice', () =
 
 const named = { en: 'Usage log', sv: 'Användningslogg' };
 
+test('B1: box settings require an explicit setting, a supplied directory and boxSetup', () => {
+  const valid = settings({ box: true, logDirectory: (process.platform === 'win32' ? 'C:\\fabricated\\logs' : '/srv/fabricated/logs') });
+  assert.doesNotThrow(() => checkUsageSettings(valid));
+  for (const explicit of [false, undefined, 'true']) refuses({ ...valid, explicit });
+  for (const logDirectory of [undefined, '', 4]) refuses({ ...valid, logDirectory });
+  const { boxSetup, ...texts } = valid.texts;
+  assert.ok(boxSetup);
+  refuses({ ...valid, texts });
+  for (const box of [null, 1, 'true']) refuses(settings({ box }));
+  for (const box of [undefined, false]) assert.doesNotThrow(() => checkUsageSettings(settings({ box, explicit: false, texts })));
+});
+
+test('B2: boxSetup uses the exact family wording and the supplied setting name', () => {
+  const plain = familyTexts('Fabricated Service').boxSetup;
+  assert.deepEqual(plain, {
+    en: 'Developer mode is on in this box: from now on Fabricated Service keeps a usage log of the calls you make here, with no content and no file names. The administrator of this box can read it and may send it to those who build Fabricated Service. You can say no at any time: ask to stop the usage log, and what has been written about you is removed.',
+    sv: 'Utvecklarläget är på i den här boxen: från och med nu för Fabricated Service en användningslogg över de anrop du gör här, utan innehåll och utan filnamn. Den som administrerar boxen kan läsa den och får skicka den vidare till dem som bygger Fabricated Service. Du kan säga nej när som helst: be om att stoppa användningsloggen, så tas det som har skrivits om dig bort.',
+  });
+  assert.deepEqual(familyTexts('Fabricated Service', named).boxSetup, {
+    en: plain.en.replace('Developer mode is on in this box: ', 'The setting "Usage log" is on in this box: '),
+    sv: plain.sv.replace('Utvecklarläget är på i den här boxen: ', 'Inställningen "Användningslogg" är på i den här boxen: '),
+  });
+});
+
+test('H1: box Linux settings check the UTF-8 state-mutex bound without filesystem access', () => {
+  const limit = process.platform === 'darwin' ? 39 : 43;
+  const base = { box: true, logDirectory: '/fabricated/log', testHooks: { platform: 'linux', lockPlatform: 'linux', io: () => assert.fail('settings must be lexical') } };
+  const boundary = '/' + 'x'.repeat(limit - 1);
+  assert.doesNotThrow(() => checkUsageSettings(settings({ ...base, stateDirectory: boundary })));
+  assert.doesNotThrow(() => checkUsageSettings(settings({ ...base, stateDirectory: boundary + '/' })));
+  refuses(settings({ ...base, stateDirectory: boundary + 'x' }));
+  const unicode = '/' + 'é'.repeat((limit - 1) / 2);
+  assert.equal(Buffer.byteLength(unicode), limit);
+  assert.doesNotThrow(() => checkUsageSettings(settings({ ...base, stateDirectory: unicode })));
+  refuses(settings({ ...base, stateDirectory: unicode + 'é' }));
+  assert.doesNotThrow(() => checkUsageSettings(settings({ ...base, box: false, stateDirectory: boundary + 'x' })));
+  assert.doesNotThrow(() => checkUsageSettings(settings({ ...base, stateDirectory: boundary + 'x', testHooks: { lockPlatform: 'darwin' } })));
+});
+
+test('F5: box settings validate the supplied local folder without filesystem access', () => {
+  for (const logDirectory of ['relative', '../fabricated', '/srv/../fabricated', '\\\\server\\share', '\\\\?\\C:\\fabricated', '//server/share']) {
+    refuses(settings({ box: true, logDirectory }));
+  }
+  for (const logDirectory of [(process.platform === 'win32' ? 'C:\\fabricated\\logs' : '/srv/fabricated/logs'), (process.platform === 'win32' ? 'C:\\fabricated\\missing' : '/srv/fabricated/missing')]) {
+    assert.doesNotThrow(() => checkUsageSettings(settings({ box: true, logDirectory,
+      testHooks: { io: () => assert.fail('settings are pure') } })));
+  }
+  // The local path still defers its folder refusal to the first ready gate.
+  assert.doesNotThrow(() => checkUsageSettings(settings({ logDirectory: 'relative' })));
+});
+
 test('X1: familyTexts without a setting name returns the 0.0.5 texts unchanged', () => {
   const service = 'Fabricated Service';
-  assert.deepEqual(familyTexts(service), {
+  const { boxSetup, ...earlier } = familyTexts(service);
+  assert.ok(boxSetup);
+  assert.deepEqual(earlier, {
     start: {
       en: 'Developer mode is on: Fabricated Service keeps a usage log on this computer, with no content and no file names. Turn it off with the setting Developer mode.',
       sv: 'Utvecklarläget är på: Fabricated Service för en användningslogg på den här datorn, utan innehåll och utan filnamn. Stäng av det med inställningen Utvecklarläge.',
@@ -259,9 +316,14 @@ test('strict consumer: the source compiles unchanged under exactOptionalProperty
   const typeRoots = join(dirname(typescript), '@types');
   assert.ok(existsSync(compiler), `no compiler at ${compiler}`);
   assert.ok(existsSync(join(typeRoots, 'node')), `no Node types under ${typeRoots}`);
+  const help = spawnSync(process.execPath, [compiler, '--help', '--all'], { encoding: 'utf8' });
+  assert.equal(help.error, undefined, String(help.error));
+  assert.equal(help.status, 0, `${help.stdout ?? ''}${help.stderr ?? ''}`);
+  assert.equal(help.stderr, '');
+  const ignoreConfig = /^--ignoreConfig\b/m.test(help.stdout) ? ['--ignoreConfig'] : [];
   const source = fileURLToPath(new URL('../src/usage-log.ts', import.meta.url));
   const result = spawnSync(process.execPath, [
-    compiler, '--noEmit', '--strict', '--exactOptionalPropertyTypes', '--noUncheckedIndexedAccess',
+    compiler, ...ignoreConfig, '--noEmit', '--strict', '--exactOptionalPropertyTypes', '--noUncheckedIndexedAccess',
     '--noUnusedLocals', '--noUnusedParameters', '--target', 'es2022', '--module', 'nodenext',
     '--moduleResolution', 'nodenext', '--erasableSyntaxOnly', '--types', 'node', '--typeRoots', typeRoots, source,
   ], { encoding: 'utf8' });

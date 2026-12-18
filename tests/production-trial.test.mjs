@@ -69,7 +69,7 @@ test("production with --workspace-parent registers init beside method delivery a
   const { permitted, location, logs } = await local(t);
   const sdk = await client(t, ["--bundle", bundle, "--workspace-parent", permitted, "--log-dir", logs]);
   const tools = (await sdk.listTools()).tools.map(tool => tool.name);
-  assert.deepEqual(tools.slice(0, 10), ["support_discover", "support_prepare", "method_read_sek", "init_workspace_sek", "material_add_sek", "operation_lookup_sek", "workspace_tree_sek", "file_read_sek", "workspace_file_sek", "upgrade_workspace_sek"]);
+  assert.deepEqual(tools.slice(0, 16), ["support_discover", "support_prepare", "method_read_sek", "init_workspace_sek", "memo_add_sek", "ai_request_done_sek", "ai_request_drop_sek", "memos_read_sek", "ai_requests_read_sek", "next_step_sek", "material_add_sek", "operation_lookup_sek", "workspace_tree_sek", "file_read_sek", "workspace_file_sek", "upgrade_workspace_sek"]);
   assert.match(sdk.getInstructions(), /init_workspace_sek/);
   assert.match(sdk.getInstructions(), /session-bound confirmation token/);
   const before = await call(sdk, "support_discover");
@@ -254,7 +254,7 @@ test("own-work tools are refused before her folder exists and save and read back
   const { permitted, location, logs } = await local(t);
   const sdk = await client(t, ["--bundle", bundle, "--workspace-parent", permitted, "--log-dir", logs]);
   const names = (await sdk.listTools()).tools.map(tool => tool.name);
-  assert.deepEqual(names, ["support_discover", "support_prepare", "method_read_sek", "init_workspace_sek", "material_add_sek", "operation_lookup_sek", "workspace_tree_sek", "file_read_sek", "workspace_file_sek", "upgrade_workspace_sek", "init_context_sek", "init_course", "sekundanten_start", "usage_export_sek", "usage_log_status_sek", "own_work_describe", "own_work_list", "course_overview", "own_work_read",
+  assert.deepEqual(names, ["support_discover", "support_prepare", "method_read_sek", "init_workspace_sek", "memo_add_sek", "ai_request_done_sek", "ai_request_drop_sek", "memos_read_sek", "ai_requests_read_sek", "next_step_sek", "material_add_sek", "operation_lookup_sek", "workspace_tree_sek", "file_read_sek", "workspace_file_sek", "upgrade_workspace_sek", "init_context_sek", "init_course", "sekundanten_start", "usage_export_sek", "usage_log_status_sek", "own_work_describe", "own_work_list", "course_overview", "own_work_read",
     "own_work_create", "course_folder_create", "own_work_commit", "own_work_operation_read", "own_work_operation_recover"]);
   const early = await sdk.callTool({ name: "own_work_describe", arguments: {} });
   assert.equal(early.isError, true);
@@ -366,7 +366,7 @@ test('the client entry uses the built checkout and init requires a folder locati
   assert.deepEqual(Object.keys(entries), ['Sekundanten']);
   const generated = entries.Sekundanten;
   assert.equal(generated.command, process.execPath);
-  assert.deepEqual(generated.args, [resolve('dist/index.js'), '--bundle', bundle, '--developer-mode', process.platform === 'linux' ? 'false' : 'true', '--workspace-parent', permitted]);
+  assert.deepEqual(generated.args, [resolve('dist/index.js'), '--bundle', bundle, '--developer-mode', 'true', '--workspace-parent', permitted]);
   assert.equal(JSON.stringify(generated).includes('~'), false);
   const sdk = await client(t, ['--bundle', bundle, '--workspace-parent', permitted, '--log-dir', logs]);
   assert.equal((await call(sdk, 'init_workspace_sek')).code, 'LOCATION_REQUIRED');
@@ -375,17 +375,32 @@ test('the client entry uses the built checkout and init requires a folder locati
 });
 
 for (const choice of ['true', 'false']) test(`the client entry records the explicit developer choice ${choice}`, async () => {
-  const generated = JSON.parse((await run(process.execPath, ['tools/trial-client-entry.mjs', '--developer-mode', choice])).stdout).mcpServers.Sekundanten;
+  const result = await run(process.execPath, ['tools/trial-client-entry.mjs', '--developer-mode', choice]);
+  const generated = JSON.parse(result.stdout).mcpServers.Sekundanten;
   assert.deepEqual(generated.args, [resolve('dist/index.js'), '--bundle', bundle, '--developer-mode', choice]);
+  if (choice === 'true') {
+    assert.match(result.stderr, /Sekundanten keeps a usage log on this computer:/);
+    assert.match(result.stderr, /Sekundanten för en användningslogg på den här datorn:/);
+    assert.match(result.stderr, /Choose --developer-mode false to turn it off\./);
+    assert.match(result.stderr, /Välj --developer-mode false för att stänga av\./);
+  } else assert.equal(result.stderr, '', 'an off entry does not announce a running usage log');
 });
 
-for (const platform of ['darwin', 'win32', 'linux']) test(`the generator records the ${platform} default and Linux needs explicit opt-in`, async () => {
+for (const platform of ['darwin', 'win32', 'linux']) for (const choice of [undefined, 'true', 'false'])
+test(`the generator records ${choice ?? 'the developer default'} with its warning on ${platform}`, async () => {
   const preload = 'data:text/javascript,' + encodeURIComponent(`Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });`);
-  const generated = JSON.parse((await run(process.execPath, ['--import', new URL(preload).href, 'tools/trial-client-entry.mjs'])).stdout).mcpServers.Sekundanten;
-  assert.equal(generated.args.at(-1), platform === 'linux' ? 'false' : 'true');
-  if (platform === 'linux') {
-    const chosen = JSON.parse((await run(process.execPath, ['--import', new URL(preload).href, 'tools/trial-client-entry.mjs', '--developer-mode', 'true'])).stdout).mcpServers.Sekundanten;
-    assert.equal(chosen.args.at(-1), 'true');
+  const result = await run(process.execPath, ['--import', new URL(preload).href, 'tools/trial-client-entry.mjs',
+    ...(choice === undefined ? [] : ['--developer-mode', choice])]);
+  const generated = JSON.parse(result.stdout).mcpServers.Sekundanten;
+  assert.equal(generated.args.at(-1), choice ?? 'true');
+  if (choice === 'false') assert.equal(result.stderr, '', 'an off entry does not announce a running usage log');
+  else {
+    assert.match(result.stderr, /^Developer mode \(on by default in this test version\)\./);
+    assert.match(result.stderr, /\nUtvecklarläge \(på som standard i den här testversionen\)\./);
+    assert.match(result.stderr, /Sekundanten keeps a usage log on this computer:/);
+    assert.match(result.stderr, /Sekundanten för en användningslogg på den här datorn:/);
+    assert.match(result.stderr, /Choose --developer-mode false to turn it off\./);
+    assert.match(result.stderr, /Välj --developer-mode false för att stänga av\./);
   }
 });
 
@@ -572,7 +587,7 @@ for (const mode of ['local', 'box']) for (const gap of ['own missing', 'ordinary
     assert.equal(Object.hasOwn(own, field), false, field);
   assert.equal(own.operations?.some(operation => operation.name === 'material.add') ?? false, false);
   assert.equal(described.capabilities.includes('material.add'), false);
-  assert.equal(described.capabilities.includes('lookup'), false);
+  assert.equal(described.capabilities.includes('lookup'), mode === 'box');
   assert.equal(described.scopes[0].actions?.some(action => action.name === 'lookup') ?? false, false);
   assert.equal(own.state, gap === 'ordinary missing' ? 'present' : gap === 'own missing' ? 'missing' : 'unknown');
   if (gap === 'ordinary missing') assert.equal(described.components.find(component => component.folder === missing).state, 'missing');
@@ -629,7 +644,8 @@ test('describe and list change only call logs; first save makes private operatio
   assert.deepEqual((await readdir(location)).sort(), before);
   assert.deepEqual(await readFile(join(location, '.sekundanten.json')), marker);
   assert.deepEqual(await readFile(join(location, '.init-workspace-reservation.json')), reservation);
-  for (const folder of ['kurser', 'min-riktning', 'portfolio', 'Eget material']) assert.deepEqual(await readdir(join(location, folder)), []);
+  assert.deepEqual(await readdir(join(location, 'kurser')), ['Övningskurs (påhittad)']);
+  for (const folder of ['min-riktning', 'portfolio', 'Eget material']) assert.deepEqual(await readdir(join(location, folder)), []);
   assert.equal((await readdir(join(location, 'mallar'))).length, 17);
   assert.equal(initial.ok, true);
   const saved = await call(sdk, 'own_work_create', { operationId: randomUUID(), title: 'First save', text: 'Constructed.' });

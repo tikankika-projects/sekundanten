@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { fixture, temporaryDirectory, cleanupAfterTest, methodReply, diagnosticFile } from './helpers.mjs';
 
-test('fallback diagnostics wait for a recorded workspace, then survive restart and a missing target', async t => {
+test('fallback diagnostics wait for a choice and stop when its recorded folder is missing (C43)', async t => {
   const f = await fixture();
   cleanupAfterTest(t, () => rm(f.root, { recursive: true, force: true }));
   const state = join(await temporaryDirectory(t, 'sek-choice-state-'), 'state');
@@ -33,7 +33,12 @@ test('fallback diagnostics wait for a recorded workspace, then survive restart a
   await client.close(); client = await connect();
   assert.equal(methodReply(await client.callTool({ name: 'support_discover', arguments: {} })).diagnostics.status, 'recorded');
   await client.close(); await rm(study, { recursive: true }); client = await connect();
-  assert.equal(methodReply(await client.callTool({ name: 'support_discover', arguments: {} })).diagnostics.status, 'recorded');
+  const missingReply = await client.callTool({ name: 'support_discover', arguments: {} });
+  assert.equal(missingReply.isError, true);
+  const missing = JSON.parse(missingReply.content[0].text);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, 'NOT_INITIALISED');
+  assert.match(missing.personTexts.en, /chosen study folder cannot be found/);
 });
 
 test('a retained pointer still proves choice when its allowed root has gone', async t => {

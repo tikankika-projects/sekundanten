@@ -1,0 +1,26 @@
+{
+  "label": {
+    "sv": "Övningskurs med påhittat innehåll",
+    "en": "Practice course with made-up content"
+  },
+  "courses": {
+    "sv": {
+      "name": "Övningskurs (påhittad)",
+      "files": [
+        "anteckningar/Börja här.md",
+        "anteckningar/Mönsteriakttagelser.md",
+        "texter/En liten påhittad trädgård.md",
+        "sparat/Första reflektion.md"
+      ]
+    },
+    "en": {
+      "name": "Practice course (made-up)",
+      "files": [
+        "notes/Start here.md",
+        "notes/Pattern observations.md",
+        "texts/A tiny invented garden.md",
+        "saved/First reflection.md"
+      ]
+    }
+  }
+}

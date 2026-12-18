@@ -22,7 +22,8 @@ const documentSchema = z.object({ id: z.string(), label: z.string(), kind: z.str
 const textSchema = z.object({ sv: z.string(), en: z.string() });
 const guideSchema = z.array(z.object({ text: textSchema, actionName: z.string().optional() }));
 const actionsSchema = z.array(z.object({ name: z.string(), kind: z.enum(['read', 'operation', 'lookup', 'replay']),
-  label: textSchema, tool: z.string(), inputSchema: z.record(z.string(), z.unknown()), args: z.record(z.string(), z.unknown()).optional() }));
+  label: textSchema, tool: z.string(), inputSchema: z.record(z.string(), z.unknown()),
+  fieldLabels: z.record(z.string(), textSchema), args: z.record(z.string(), z.unknown()).optional() }));
 /** The runner's context.init reply row, with actionable input detail and the service instance. */
 export const contextReplySchema = z.object({
   personTexts: textSchema.optional(),

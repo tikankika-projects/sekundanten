@@ -94,6 +94,33 @@ function protocolFixture(overrides = {}) {
     call: (name = 'own_work_read') => handler({ method: 'tools/call', params: { name } }, {}) };
 }
 
+for (const delivery of ['delayed', 'failed', 'cancelled']) test(`box notice ${delivery} response cannot authorise another admission; stop bypasses the barrier`, async () => {
+  let handler, admissions = 0;
+  const setup = { en: 'Fabricated box notice', sv: 'Fabricerad boxtext' };
+  const usage = { ready: async () => true, box: { setup }, endReason: 'closed' };
+  const session = {
+    admit: async ready => { if (ready) admissions++; return { kind: 'run', logging: false }; },
+    settle: async (_call, _edits, ready) => ({ kind: 'not-logged', blocks: admissions === 1 && ready ? [setup] : [] }),
+  };
+  const protocol = { setRequestHandler: (_schema, value) => { handler = value; }, connect: async () => {} };
+  installUsageLogging(protocol, usage, () => session, () => 'en');
+  protocol.setRequestHandler(CallToolRequestSchema, async () => ({ content: [] }));
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const transport = { send: async () => { entered.resolve(); await release.promise; if (delivery === 'failed') throw Error('Fabricated send failure'); }, close: async () => {} };
+  await protocol.connect(transport);
+  const abort = new AbortController();
+  await handler({ method: 'tools/call', params: { name: 'own_work_read' } }, { requestId: 1, signal: abort.signal });
+  const sending = transport.send({ jsonrpc: '2.0', id: 1, result: { content: [] } }).catch(() => {});
+  await entered.promise;
+  const second = handler({ method: 'tools/call', params: { name: 'own_work_read' } }, { requestId: 2, signal: new AbortController().signal });
+  await handler({ method: 'tools/call', params: { name: 'usage_log_choice_sek' } }, {});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(admissions, 1, 'notice response is still in flight');
+  if (delivery === 'cancelled') abort.abort();
+  release.resolve(); await sending; await second;
+  assert.equal(admissions, delivery === 'delayed' ? 2 : 1, 'failed or cancelled delivery leaves this connection unlogged');
+});
+
 test('readiness is recomputed after the one handler that records the workspace choice', async () => {
   const f = protocolFixture(); let calls = 0;
   f.handle(async () => { calls++; f.setReady(true); return { content: [] }; });
@@ -146,8 +173,8 @@ test('settle is awaited and its notice blocks never change the structured result
 
 test('a pre-dated reminder is delivered once, with the initial marker silent', async t => {
   const directory = await temporaryDirectory(t, 'sek-reminder-');
-  const log = await openUsageLog(usageLogSettings({ version: '0.0.0', stateDirectory: join(directory, 'state'),
-    logDirectory: directory, developerMode: 'true', mode: 'local' }));
+  const log = await openUsageLog({ ...usageLogSettings({ version: '0.0.0', stateDirectory: join(directory, 'state'),
+    logDirectory: directory, developerMode: 'true', mode: 'local' }), testHooks: { reminderLockWaitMs: 2000 } });
   t.after(() => log.shutdown(2000));
   const session = log.session('client', 'unknown'), call = { tool: 'own_work_read', outcome: 'ok', code: 'OK', durationMs: 1, resultBytes: 1 };
   await session.admit(true);

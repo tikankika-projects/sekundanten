@@ -34,7 +34,8 @@ for(const route of ['token','host'])for(const phase of ['publication','occupied 
       assert.equal(manifests,1,'The optional manifest is a separate post-yes publication attempt');
       assert.equal(reply.metadataWarning,'METHOD_MANIFEST_UNAVAILABLE');
       assert.equal(reply.created.includes('_system/ps-manifest.json'),false);
-      assert.deepEqual(reply.personTexts,newTextSavingUnavailable,'The learner receives the single saving warning');
+      assert.ok(reply.personTexts.sv.includes(newTextSavingUnavailable.sv));
+      assert.ok(reply.personTexts.en.includes(newTextSavingUnavailable.en));
       assert.match(reply.personTexts.sv,/studiemapp.*skapad.*läsas.*nya texter.*annan mapp/s);
       assert.match(reply.personTexts.en,/study folder.*created.*read.*new texts.*another folder/s);
     }else{
@@ -42,7 +43,9 @@ for(const route of ['token','host'])for(const phase of ['publication','occupied 
       assert.equal(reply.metadataWarning,undefined);
       assert.equal(reply.created.includes('_system/ps-manifest.json'),true);
     }
-    assert.deepEqual(reply.personTexts,phase==='publication'?newTextSavingUnavailable:newTextSavingUnchecked);
+    const warning=phase==='publication'?newTextSavingUnavailable:newTextSavingUnchecked;
+    for(const language of ['sv','en']) assert.equal(reply.personTexts[language],`${warning[language]} ${reply.practiceCourse.personTexts[language]}`);
+    assert.equal(reply.personView.firstSentence,'/personTexts');
     assert.equal(reply.message,reply.personTexts[route==='host'?'en':'sv']);
     assert.equal((await init.describe(location)).ok,true);
     const system=await fs.readdir(join(location,'_system'));assert.equal(system.some(name=>name.startsWith('.')),false);
@@ -56,7 +59,8 @@ for(const route of ['token','host'])for(const phase of ['publication','occupied 
 test('a successful post-yes capability probe leaves no scratch entry and never changes confirmation authority',async t=>{
   const f=await logFixture(t),location=f.root,run=request=>f.call('init_workspace_sek',request);
   const asked=await run({location}),reply=await run({location,confirm:asked.confirmation.token});
-  assert.equal(reply.ok,true);assert.equal(reply.confirmedBy,'token');assert.equal(reply.personTexts,undefined);
+  assert.equal(reply.ok,true);assert.equal(reply.confirmedBy,'token');
+  assert.equal(reply.practiceCourse.state,'added');assert.deepEqual(reply.personTexts,reply.practiceCourse.personTexts);
   assert.equal((await fs.readdir(join(location,'_system'))).some(name=>name.startsWith('.')),false);
   const other=join(f.allowed,'other-study'),replay=await run({location:other,confirm:asked.confirmation.token});
   assert.equal(replay.ok,false);assert.equal(replay.code,'CONFIRMATION_INVALID');await assert.rejects(fs.stat(other),{code:'ENOENT'});

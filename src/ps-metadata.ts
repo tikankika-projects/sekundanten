@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { buildIdentity } from './build-identity.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 
-export const metadataWriter = `sekundanten ${JSON.parse(readFileSync(new URL('./build.json', import.meta.url), 'utf8')).version}`;
+export const metadataWriter = () => `sekundanten ${buildIdentity().version}`;
 export function metadataBlock<O extends 'system' | 'unknown', A extends 'teacher' | 'learner' | 'system'>(origin: O, actor: A, operation: string, at: string) {
   return { id: randomUUID(), origin, actor, operation, updated: at, created: at, metadata: 1 as const,
-    writer: metadataWriter, normalisation: 'none' as const };
+    writer: metadataWriter(), normalisation: 'none' as const };
 }
 export async function methodMetadataVersion(packageRoot: string) {
   return z.object({ release: z.string().min(1) }).parse(JSON.parse(await readFile(join(packageRoot, 'method-manifest.json'), 'utf8'))).release;

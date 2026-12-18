@@ -179,18 +179,28 @@ test('method read in bound local mode appends one shown row and changes no other
   assert.deepEqual(all[1].texts.map(text => text.id), ['foundation', 'parent', 'part']);
 });
 
-for (const assertion of ['not listed', 'not callable', 'writes nothing']) {
+for (const assertion of ['listed', 'callable', 'writes only delivery and diagnostics']) {
   test(`method read in box mode: ${assertion}`, async t => {
     const f = await setup(t, { bound: true, mode: 'box' });
     const before = await snapshot(f.root);
-    const diagnosticsBefore = await strictSnapshot(f.logs);
     const tools = (await f.client.listTools()).tools;
     const result = await call(f.client, 'method_read_sek', { id: 'part', releaseIdentity: f.catalogue.releaseIdentity });
-    if (assertion === 'not listed') assert.equal(tools.some(tool => tool.name === 'method_read_sek'), false);
-    if (assertion === 'not callable') assert.equal(result.isError, true);
-    if (assertion === 'writes nothing') {
-      assert.deepEqual(await snapshot(f.root), before);
-      assert.deepEqual(await strictSnapshot(f.logs), diagnosticsBefore);
+    if (assertion === 'listed') assert.equal(tools.some(tool => tool.name === 'method_read_sek'), true);
+    const read = methodReply(result);
+    if (assertion === 'callable') {
+      assert.equal(read.ok, true);
+      assert.deepEqual(read.texts, f.catalogue.read('part', f.catalogue.releaseIdentity).texts);
+    }
+    if (assertion === 'writes only delivery and diagnostics') {
+      const after = await snapshot(f.root);
+      const additions = ['workspace/_system', 'workspace/_system/logs', 'workspace/_system/logs/delivery.jsonl'];
+      assert.deepEqual(after.filter(([path]) => !additions.includes(path)), before);
+      assert.deepEqual(after.filter(([path]) => additions.includes(path)).map(([path]) => path), additions);
+      const shown = await rows(join(f.folder, '_system/logs/delivery.jsonl'));
+      assert.equal(shown.length, 1); assert.equal(shown[0].requestId, read.requestId); assert.equal(shown[0].use, 'shown');
+      assert.equal(read.folderLog, 'recorded');
+      const diagnostics = await rows(await diagnosticFile(f.logs));
+      assert.equal(diagnostics.length, 1); assert.equal(diagnostics[0].operation, 'method_read_sek');
     }
   });
 }
@@ -266,7 +276,7 @@ test('folder log accepts old delivery rows unchanged alongside strictly marked s
 });
 
 for (const profile of ['box', 'making-content-intelligible', 'reviewing-and-reworking-text']) {
-  test(`method read ${profile === 'box' ? 'is absent' : 'works'} over stdio in ${profile} without a folder`, async t => {
+  test(`method read ${profile === 'box' ? 'refuses' : 'works'} over stdio in ${profile} without a folder`, async t => {
     const f = await setup(t);
     const logs = await checkoutDiagnostics(t, 'method-read-stdio');
     const source = join(await realpath(f.root), 'selected.md');
@@ -281,13 +291,18 @@ for (const profile of ['box', 'making-content-intelligible', 'reviewing-and-rewo
     }));
     if (profile === 'box') {
       const before = await snapshot(f.root);
-      const diagnosticsBefore = await strictSnapshot(logs);
       const tools = (await client.listTools()).tools;
-      const result = await call(client, 'method_read_sek', { id: 'foundation', releaseIdentity: f.catalogue.releaseIdentity });
-      assert.equal(tools.some(tool => tool.name === 'method_read_sek'), false);
+      const catalogue = await loadCatalogue('method-manifest.json');
+      const result = await call(client, 'method_read_sek', { id: 'foundation', releaseIdentity: catalogue.releaseIdentity });
+      assert.equal(tools.some(tool => tool.name === 'method_read_sek'), true);
       assert.equal(result.isError, true);
+      const read = methodReply(result);
+      assert.equal(read.code, 'NOT_INITIALISED'); assert.equal(read.effect, 'none');
+      assert.equal(Object.hasOwn(read, 'texts'), false); assert.equal(Object.hasOwn(read, 'folderLog'), false);
       assert.deepEqual(await snapshot(f.root), before);
-      assert.deepEqual(await strictSnapshot(logs), diagnosticsBefore);
+      const diagnostics = await rows(await diagnosticFile(logs));
+      assert.equal(diagnostics.length, 1); assert.equal(diagnostics[0].outcome, 'NOT_INITIALISED');
+      assert.deepEqual(diagnostics[0].prepared, []);
       return;
     }
     assert.ok((await client.listTools()).tools.some(tool => tool.name === 'method_read_sek'));

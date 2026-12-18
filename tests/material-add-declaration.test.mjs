@@ -1,3 +1,4 @@
+import { expectedActionForm } from './field-labels.mjs';
 import { shellObserver } from './shell-observer.mjs';
 import { cleanupAfterTest } from './helpers.mjs';
 import { z } from 'zod';
@@ -87,7 +88,7 @@ test('shell declaration supplies cleanup adoption and discovers add and lookup b
   for (const field of addFields) assert.equal(Object.hasOwn(unboundOwn, field), false, field);
   assert.ok(after.capabilities.includes('material.add'));
   const own = after.components.find(component => component.kind === 'inbox');
-  assert.deepEqual(own.operations, [{ name: 'material.add', kind: 'operation', label: { sv: 'Lägg till material', en: 'Add material' }, tool: 'material_add_sek', inputSchema: z.toJSONSchema(materialAddToolInput, { target: 'draft-7', io: 'input' }) }]);
+  assert.deepEqual(own.operations, [{ name: 'material.add', kind: 'operation', label: { sv: 'Lägg till material', en: 'Add material' }, tool: 'material_add_sek', fieldValueLabels: { encoding: { base64: { sv: 'Base64', en: 'Base64' }, 'utf-8': { sv: 'UTF-8-text', en: 'UTF-8 text' } }, '/source/kind': { own: { sv: 'Mitt eget material', en: 'My own material' }, excerpt: { sv: 'Utdrag ur en källa', en: 'Excerpt from a source' } } }, ...expectedActionForm(z.toJSONSchema(materialAddToolInput, { target: 'draft-7', io: 'input' }), 'material_add_sek') }]);
   assert.equal(own.addTarget, workspaceReadRef('Osorterat'));
   assert.deepEqual(own.accepts, accepts);
   assert.equal(own.addLimit, addLimit);
@@ -162,4 +163,28 @@ test('Word files retain their suffix and bytes through the existing opaque impor
   const unsupported = await call(sdk, 'material_add_sek', { ...request, operationId: randomUUID(),
     mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   assert.equal(unsupported.code, 'UNSUPPORTED_FORMAT');
+});
+
+for (const route of ['client', 'shell']) test(`native ${route} add preserves UTF-8 input and permits an omitted mediaType`, async t => {
+  const { logFixture } = await import('./log-fixture.mjs');
+  const f = await logFixture(t, { route });
+  const asked = await f.init.run({ location: f.root });
+  const made = await f.init.run({ location: f.root, confirm: asked.confirmation.token });
+  assert.equal(made.ok, true); await f.check.bind(f.root, made.workspace.ref);
+  const tool = (await f.sdk.listTools()).tools.find(tool => tool.name === 'material_add_sek');
+  assert.deepEqual(tool.inputSchema.properties.encoding.enum, ['base64', 'utf-8']);
+  assert.equal(tool.inputSchema.required.includes('encoding'), false);
+  assert.equal(tool.inputSchema.required.includes('mediaType'), false);
+  const req = { operationId: randomUUID(), under: workspaceReadRef('Osorterat'), name: 'Constructed.txt',
+    mediaType: 'text/plain', encoding: 'utf-8', content: '  Fabricated å\r\nLast line  ' };
+  const saved = await f.call(tool.name, req); assert.equal(saved.receipt?.outcome, 'confirmed');
+  const read = await f.call('file_read_sek', { ref: saved.receipt.ref });
+  assert.equal(read.content, req.content);
+  assert.deepEqual((await f.call(tool.name, { ...req, encoding: 'base64', content: Buffer.from(req.content).toString('base64') })).receipt, saved.receipt);
+  const omitted = { ...req, operationId: randomUUID(), name: 'Derived.txt' }; delete omitted.mediaType;
+  const derived = await f.call(tool.name, omitted); assert.equal(derived.receipt?.outcome, 'confirmed');
+  assert.equal((await f.call('file_read_sek', { ref: derived.receipt.ref })).content, req.content);
+  assert.equal((await f.call(tool.name, { ...omitted, mediaType: 'text/plain' })).code, 'OPERATION_MISMATCH');
+  const refused = await f.call(tool.name, { ...omitted, operationId: randomUUID(), name: 'Unclear.unknown' });
+  assert.equal(refused.code, 'INVALID_INPUT'); assert.deepEqual(refused.reason.detail, { fields: ['mediaType'] });
 });

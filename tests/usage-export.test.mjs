@@ -182,6 +182,8 @@ for (const developer of [true, false]) test(`real client exports only family row
   const tools = (await f.client.listTools()).tools;
   const tool = tools.find(tool => tool.name === 'usage_export_sek');
   assert.ok(tool); assert.equal(tool.inputSchema.additionalProperties, false);
+  assert.deepEqual(tool.annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
+  assert.match(tool.description, /replacing any earlier export/);
   assert.deepEqual(Object.keys(tool.outputSchema.properties).sort(), ['entries', 'file', 'status']);
   const statusTool = tools.find(tool => tool.name === 'usage_log_status_sek');
   assert.ok(statusTool); assert.equal(statusTool.inputSchema.additionalProperties, false);
@@ -263,16 +265,16 @@ for (const language of ['sv', 'en']) test(`an unreadable logging choice reports 
   const status = await f.call('usage_log_status_sek');
   assert.equal(status.structuredContent.choice, 'off');
   assert.match(status.content[1].text, language === 'en'
-    ? /Logging is off\. An unreadable logging choice also reports off\./
+    ? /Logging is off\. An unreadable logging choice is also shown as off\./
     : /Loggningen är avstängd\. Ett loggningsval som inte kan läsas visas också som avstängt\./);
   assert.doesNotMatch(status.content[1].text, /by you|av dig/);
 });
 
 for (const options of [{ route: 'shell' }, { bridge: true }, { mode: 'box' },
   { profile: 'making-content-intelligible' }, { profile: 'reviewing-and-reworking-text' }])
-  test(`usage controls are neither listed nor callable on excluded launch ${JSON.stringify(options)}`, async t => {
+  test(`unavailable usage controls are neither listed nor callable on launch ${JSON.stringify(options)}`, async t => {
     const f = await stdio(t, options);
-    for (const name of ['usage_export_sek', 'usage_log_status_sek', 'usage_log_choice_sek']) {
+    for (const name of ['usage_export_sek', 'usage_log_status_sek', ...options.bridge || options.route === 'shell' ? [] : ['usage_log_choice_sek']]) {
       assert.equal((await f.client.listTools()).tools.some(tool => tool.name === name), false);
       assert.equal((await f.call(name)).isError, true);
     }

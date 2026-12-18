@@ -2,6 +2,7 @@ import { materialRecordSchema } from './material-record.js';
 import { unreadableOperation, olderStudyFolder, workspaceScopeRequired, courseRenamed } from './person-texts.js';
 import { resolvedRead } from './resolved-read.js';
 import { firstSentenceView } from './person-view.js';
+import { fileRevisionUnavailable, partialFileRead } from './notes-texts.js';
 import { isDeletedRecord, isOlderSaveRecord } from './journal-record.js';
 import { workspaceReadTexts, noStudyFolder, workspaceFolderEmpty } from './person-texts.js';
 import { withCleanup } from './cleanup.js';
@@ -10,7 +11,7 @@ import { temporaryName } from './publication-temporary.js';
 import { supportedIdentity, unsupportedDrive, sameIdentity as platformSameIdentity, samePath, nativePath, openRegular, pathHandleStat, verifyRegular, independentFile, validStoredSegment, verifyComponent, type Platform } from './platform.js';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { constants, type Dirent, type Stats, type BigIntStats } from "node:fs";
-import { lstat, open, readdir, realpath, type FileHandle } from "node:fs/promises";
+import { lstat, open, opendir, readdir, realpath, type FileHandle } from "node:fs/promises";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { workspaceExtension } from "./workspace-contract.js";
@@ -39,6 +40,8 @@ type ImportMarking = { scan: "unscanned"; mediaType?: string | undefined };
 
 type Entry = Partial<ImportMarking> & { ref: string; kind: "folder" | "file"; name: string; path: string; size?: number; sha256?: string | null; revision: null; modifiedAt: string };
 export type WorkspaceTreePage = Record<string, unknown> & { entries: Entry[]; nextCursor: string | null };
+export type FolderObservation = { name: string; path: string; identity: string };
+export type FolderStream = { next: () => Promise<{ done: boolean; folder?: FolderObservation }>; close: () => Promise<void> };
 const treePageBudget = 30000;
 const internal = new Set([".sekundanten.json", ".sekundanten-workspace.json", ".init-workspace-reservation.json", "_system", ".journal"]);
 const messages = Object.fromEntries(Object.entries(readTexts).map(([code, texts]) => [code, texts.sv])) as Record<Code, string>;
@@ -108,6 +111,7 @@ export function importedMediaType(path: string, declaredType?: string) {
 class ScopeAccess {
   private readonly guards = new Map<string, Identity>();
   constructor(readonly root: string, private readonly identity: Identity, private readonly readOnly = false) { this.guards.set(root, identity); }
+  release(path: string) { this.guards.delete(path); }
   async verify() {
     if (process.platform !== 'win32') {
       for (const [path, identity] of this.guards) {
@@ -251,7 +255,8 @@ export class WorkspaceRead {
     this.beforeAccess = options.beforeAccess;
     this.readOnly = options.readOnly ?? false;
     this.hashLimit = options.hashLimit ?? workspaceHashLimit;
-    if (!Number.isSafeInteger(this.hashLimit) || this.hashLimit < 0) throw new Error("hashLimit must be a non-negative integer.");
+    if (!Number.isSafeInteger(this.hashLimit) || this.hashLimit < 0 || this.hashLimit > workspaceHashLimit)
+      throw new Error("hashLimit must be an integer between zero and the workspace hash limit.");
   }
   private envelope(binding?: Binding) {
     return { contractVersion: workspaceExtension, instance: this.instance, ...(binding ? { workspace: { ref: binding.ref } } : {}) };
@@ -295,6 +300,35 @@ export class WorkspaceRead {
     const access = new ScopeAccess(binding.path, stat, this.readOnly);
     await access.verify();
     return prepare(access);
+  }
+  /** Bounded callers inspect one immediate entry at a time, with the native read protections. */
+  async folderStream(folder: string, binding: Binding): Promise<FolderStream> {
+    if (!workspaceReadAdmitted(folder)) refuse('NOT_FOUND');
+    const access = await this.access(binding, folder), parent = await access.locate(folder);
+    if (!parent.stat.isDirectory()) refuse('NOT_A_FOLDER');
+    const directory = await opendir(parent.absolute);
+    let closing: Promise<void> | undefined;
+    const close = () => closing ??= directory.close();
+    return { close, next: async () => {
+      await access.verify();
+      const child = await directory.read();
+      if (!child) { await close(); await access.verify(); return { done: true }; }
+      const name = child.name.normalize('NFC'), path = `${folder}/${name}`;
+      // macOS exposes decomposed directory names. Elsewhere refuse non-canonical aliases.
+      if (!child.isDirectory() || !workspaceReadAdmitted(path) || process.platform !== 'darwin' && name !== child.name)
+        return { done: false };
+      try {
+        const located = await access.child(parent, child.name, path);
+        if (!located.stat.isDirectory()) return { done: false };
+        await this.prepareAccess(binding, access, path);
+        // Establish that a folder can be enumerated without reading all of its children here.
+        const probe = await opendir(located.absolute);
+        await probe.close();
+        await access.verify();
+        return { done: false, folder: { name, path, identity: `${located.stat.dev}:${located.stat.ino}` } };
+      } catch (error) { if (unsupportedDrive(error)) throw error; return { done: false }; }
+      finally { access.release(join(parent.absolute, child.name)); }
+    } };
   }
   /** Service records remain authoritative after receipt expiry and across read-only restarts. Never inspect submitted file metadata. */
   private async importMarkings(access: ScopeAccess, binding: Binding) {
@@ -360,10 +394,12 @@ export class WorkspaceRead {
       return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8")) as Record<string, unknown>;
     } catch { return refuse("BAD_CURSOR"); }
   }
-  async tree(input: unknown, pageSize: (page: WorkspaceTreePage) => number = page => JSON.stringify(page).length) {
+  /** A trusted adapter can pin its issued snapshot; native callers still resolve the current binding. */
+  async tree(input: unknown, pageSize: (page: WorkspaceTreePage) => number = page => JSON.stringify(page).length,
+    pinned?: Binding & { generation: number }) {
     let binding: Binding | undefined;
     try {
-      binding = await this.binding();
+      binding = pinned ?? await this.binding();
       const parsed = workspaceTreeInput.safeParse(input);
       if (!parsed.success) refuse("INVALID_INPUT");
       const { scope = workspaceReadScope, under, depth = 1, limit = 200, cursor } = parsed.data;
@@ -373,7 +409,8 @@ export class WorkspaceRead {
       if (path && !workspaceReadAdmitted(path)) refuse("NOT_FOUND");
       const access = await this.access(binding, path), parent = await access.locate(path);
       if (!parent.stat.isDirectory()) refuse("NOT_A_FOLDER");
-      const stamp = JSON.stringify([binding.ref, process.platform === 'win32' ? parent.stat.dev.toString() : parent.stat.dev, process.platform === 'win32' ? parent.stat.ino.toString() : parent.stat.ino, scope, under ?? null, depth, limit]);
+      const stamp = JSON.stringify([binding.ref, process.platform === 'win32' ? parent.stat.dev.toString() : parent.stat.dev, process.platform === 'win32' ? parent.stat.ino.toString() : parent.stat.ino, scope, under ?? null, depth, limit,
+        ...(pinned ? [pinned.generation] : [])]);
       let after: Pick<Entry, "path" | "kind"> | undefined;
       let withheld = 0, courseWithheld = false;
       if (cursor) {
@@ -475,6 +512,7 @@ export class WorkspaceRead {
           used += bytesRead;
         }
         const sha256 = stat.size > this.hashLimit ? null : await hashFile(handle, Number(stat.size));
+        const partial = range !== undefined && (offset !== 0 || length !== Number(stat.size));
         const extension = extname(path).toLowerCase();
         const marking = markings.get(ref), declaredType = marking?.mediaType;
         // Compatible text declarations remain text; opaque and inert mismatches stay attachments.
@@ -488,7 +526,10 @@ export class WorkspaceRead {
             encoding = "utf-8";
           } catch { /* Invalid UTF-8 is returned byte-for-byte as base64. */ }
         }
-        return { ...this.envelope(binding), ok: true as const, ...(warning ? { warning } : {}), ref, path, revision: null, sha256, size: Number(stat.size),
+        return { ...this.envelope(binding), ok: true as const, ...(warning ? { warning } : {}), ref, path, revision: sha256, sha256, size: Number(stat.size),
+          ...(partial ? { rangeNotice: partialFileRead, personView: firstSentenceView('/rangeNotice') } : {}),
+          ...(sha256 === null ? { revisionUnavailable: { reason: 'HASH_LIMIT', limitBytes: this.hashLimit, personTexts: fileRevisionUnavailable },
+            personView: firstSentenceView('/revisionUnavailable/personTexts') } : {}),
           mediaType: type, encoding, content, range: range ?? null, ...(marking ? { scan: marking.scan } : {}),
           ...(type === "application/octet-stream" || Object.hasOwn(inertSourceTypes, extension) ? { disposition: "attachment", inert: true } : {}), ...(bom !== undefined ? { bom } : {}) };
       });

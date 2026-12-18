@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createChatGPTDeclarations, readArchive, writeArchive } from '../scripts/chatgpt-plugin.mjs';
+import { createChatGPTDeclarations, declaredInputs, readArchive, writeArchive } from '../scripts/chatgpt-plugin.mjs';
+
+test('the shared package inputs include the launch declaration at the package root', () => {
+  assert.ok(declaredInputs({ texts: [] }, { layout: { files: [] } }).has('ps-launch.json'));
+});
 
 const manifest = () => ({ name: 'sekundanten', version: '1.2.3', description: 'Fabricated study support',
   display_name: 'Sekundanten', author: { name: 'Fabricated author' },

@@ -45,7 +45,7 @@ before(async () => {
   chatgptOutput = join(temporary, 'chatgpt-output');
   unpacked = join(temporary, 'unpacked');
   // Name only software inputs, so this also works in a source release without Git.
-  const sources = ['src', 'tools', 'scripts', 'methodology', 'templates', 'vendor', 'kit',
+  const sources = ['src', 'tools', 'scripts', 'methodology', 'templates', 'assets', 'vendor', 'kit',
     'package.json', 'package-lock.json', 'release-build.json', 'tsconfig.json', 'sekundanten.mjs', 'ps-launch.json',
     'method-manifest.json', 'experiment-manifest.json', 'reviewing-text-experiment-manifest.json',
     'workspace-init-experiment-manifest.json', 'workspace-layout.json', 'course-layout.json', 'course-kinds.json',
@@ -133,6 +133,15 @@ test('the declared packaging steps leave exactly the promised archives in the of
   }
 });
 
+test('all learner archives exclude the source-only box set-up entry', async () => {
+  for (const directory of [output, chatgptOutput]) for (const name of await readdir(directory)) {
+    if (!/\.(?:mcpb|zip)$/.test(name)) continue;
+    const archive = readArchive(await readFile(join(directory, name)));
+    assert.equal(Object.hasOwn(archive, 'dist/box-setup.js'), false, name);
+    assert.equal(JSON.parse(Buffer.from(archive['package.json']).toString()).bin['sekundanten-box-setup'], 'dist/box-setup.js');
+  }
+});
+
 test('the second declared archive is a Windows bundle after both builds reuse the same checkout', async () => {
   const destination = join(temporary, 'declared-windows');
   unpack(join(output, `${pkg.name}-${pkg.version}-windows-test.mcpb`), destination);
@@ -147,6 +156,15 @@ test('the second declared archive is a Windows bundle after both builds reuse th
   assert.deepEqual(windows, mac, 'Only the declared platform differs');
   for (const name of entries.filter(name => name !== 'manifest.json'))
     assert.deepEqual(await readFile(join(destination, name)), await readFile(join(unpacked, name)), name);
+});
+
+test('every release archive keeps the repository launch declaration byte for byte', async () => {
+  const expected = await readFile(join(root, 'ps-launch.json'));
+  for (const name of await readdir(output)) {
+    const files = readArchive(await readFile(join(output, name)));
+    assert.ok(Object.hasOwn(files, 'ps-launch.json'), name);
+    assert.deepEqual(Buffer.from(files['ps-launch.json']), expected, name);
+  }
 });
 
 test('the separate ChatGPT fixture keeps both modes alongside the four release outputs', async () => {
@@ -286,6 +304,7 @@ for (const [label, mutate, reason] of [
       files[name] = Buffer.from('Fabricated extra file');
     }, /Unexpected archive file/]),
   ['missing entry', files => { delete files['sekundanten.mjs']; }, /Missing archive file/],
+  ['missing launch declaration', files => { delete files['ps-launch.json']; }, /Missing archive file: ps-launch\.json/],
   ['missing method bundle', files => { delete files['method-manifest.json']; }, /Missing archive file/],
   ['invalid bundle manifest', files => changeJSON(files, 'manifest.json', value => { delete value.server; }), /bundle manifest/],
   ['unstripped private section', files => { files['methodology/foundation.md'] = Buffer.concat([files['methodology/foundation.md'], Buffer.from('\n## Working Log\n\nFabricated note.\n')]); }, /Unstripped/],
@@ -344,7 +363,7 @@ test('the archive keeps declared sources and lockfile, without development files
   const declaration = JSON.parse(await readFile(join(copy, 'method-manifest.json'), 'utf8'));
   const layout = JSON.parse(await readFile(join(copy, 'workspace-layout.json'), 'utf8'));
   const expected = new Set([...declaration.texts.map(text => text.path), ...layout.layout.files.map(file => file.source)]);
-  for (const name of [...expected, 'package-lock.json', 'workspace-layout.json', 'course-layout.json', 'course-kinds.json',
+  for (const name of [...expected, 'ps-launch.json', 'package-lock.json', 'workspace-layout.json', 'course-layout.json', 'course-kinds.json',
     'context-declaration.json', 'method-library-inventory.json', 'vendor/init-basis/basis.mjs',
     'vendor/init-basis/context.mjs', 'vendor/init-basis/examples/markers.json', 'vendor/ps-metadata-001/metadata.mjs']) {
     assert.ok(entries.includes(name), name);

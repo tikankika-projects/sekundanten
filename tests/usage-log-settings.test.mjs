@@ -5,15 +5,28 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, posix, win32 } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { usageLogSettings } from '../dist/usage-log-settings.js';
+import { usageLogSettings, boxUsageLogSettings } from '../dist/usage-log-settings.js';
 import { clients, codes, documentKinds, documentWritingTools, UsageStore } from '../dist/usage-log.js';
 import { loggedTools } from '../dist/workspace-logs.js';
-import { checkUsageSettings, familyTexts, resolveUsageFolders } from '../dist/vendor/usage-log/src/usage-log.js';
+import { checkUsageSettings, createUsageRows, familyTexts, resolveUsageFolders } from '../dist/vendor/usage-log/src/usage-log.js';
 import { temporaryDirectory } from './helpers.mjs';
 
 const version = '0.0.0-fabricated+settings';
 const settings = (overrides = {}) => usageLogSettings({
   version, stateDirectory: '/fabricated/state', developerMode: undefined, mode: 'local', ...overrides,
+});
+
+for (const serviceMode of ['ordinary', 'developer']) test(`adopted box settings use only the supplied ${serviceMode} mode`, () => {
+  const check = async () => {}, permission = async () => 'confirmed';
+  const value = boxUsageLogSettings({ version, stateDirectory: '/fabricated/state', logDirectory: '/fabricated/usage', serviceMode, check, permission });
+  assert.equal(value.enabled, serviceMode === 'developer'); assert.equal(value.box, true); assert.equal(value.explicit, true);
+  assert.equal(value.check, check); assert.equal(value.permission, permission);
+  assert.deepEqual(value.texts, familyTexts('Sekundanten'));
+  for (const tool of ['ai_request_add_sek', 'ai_request_add_workspace_sek', 'memo_add_sek', 'ai_request_done_sek', 'ai_request_drop_sek']) {
+    const row = createUsageRows({ ...value, now: () => Date.parse('2026-01-02T03:04:56.789Z') }, 'shell', 'unknown')
+      .call({ tool, outcome: 'error', code: 'INVALID_INPUT', durationMs: 1, resultBytes: 1 });
+    assert.equal(row.at, '2026-01-02T03:04:00.000Z', `Refused ${tool} has no edit facts but still rounds`);
+  }
 });
 
 for (const mode of ['local', 'box']) for (const developerMode of [undefined, 'false', 'true']) {

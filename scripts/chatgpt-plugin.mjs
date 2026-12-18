@@ -1,6 +1,7 @@
 /** Add the desktop plugin declarations without changing any bundled file. */
 import { createRequire } from 'node:module';
 import { readdir, readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { shouldExclude } from '@anthropic-ai/mcpb/node';
 import { isMap, parseDocument } from 'yaml';
@@ -26,14 +27,21 @@ export async function bundleFiles(base, prefix = '', project = true) {
 }
 
 export function declaredInputs(declaration, layout) {
-  return new Set(['sekundanten.mjs', 'method-manifest.json', 'workspace-layout.json', 'course-layout.json', 'course-kinds.json',
+  const practiceManifest = 'assets/practice-course/manifest.json';
+  const practice = JSON.parse(readFileSync(new URL('../' + practiceManifest, import.meta.url), 'utf8'));
+  return new Set(['sekundanten.mjs', 'ps-launch.json', 'method-manifest.json', 'workspace-layout.json', 'course-layout.json', 'course-kinds.json',
     'context-declaration.json', 'method-library-inventory.json', 'LICENSE', 'README.md', 'package.json', 'package-lock.json',
+    'assets/service-course/about-sekundanten.md',
+    practiceManifest, ...Object.entries(practice.courses).flatMap(([language, course]) =>
+      course.files.map(path => `assets/practice-course/${language}/${path}`)),
     ...declaration.texts.map(text => text.path), ...layout.layout.files.map(file => file.source)]);
 }
 
 export async function compiledInputs(root) {
   const inputs = new Set();
   for (const name of await bundleFiles(join(root, 'dist'))) {
+    // Box provisioning builds from pinned Git source, outside learner installations.
+    if (name === 'box-setup.js') continue;
     if (!/\.(?:js|json|py)$/.test(name)) continue;
     inputs.add(`dist/${name}`);
     if (!name.endsWith('.js')) continue;

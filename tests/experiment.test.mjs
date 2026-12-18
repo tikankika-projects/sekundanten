@@ -92,6 +92,8 @@ test("authored experiment launches over stdio and supplies actual source with co
   }));
   const tools = (await client.listTools()).tools;
   assert.deepEqual(tools.map((x) => x.name), ["support_discover", "support_prepare", "method_read_sek", "content_read"]);
+  for (const name of ['next_step_sek', 'ai_requests_read_sek', 'memos_read_sek', 'memo_add_sek', 'ai_request_done_sek', 'ai_request_drop_sek'])
+    assert.equal((await client.callTool({ name, arguments: {} })).isError, true);
   assert.deepEqual(tools[3].inputSchema.properties, {});
   assert.equal(tools[3].inputSchema.additionalProperties, false);
   const discovery = methodReply(await client.callTool({ name: "support_discover", arguments: {} }));

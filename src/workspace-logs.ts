@@ -9,7 +9,9 @@ export const workspaceLogLimit = 1024 * 1024;
 export const methodTools = ['support_discover', 'support_prepare', 'method_read_sek'] as const;
 // Keep retired usage tools so earlier call-log and usage rows remain readable.
 export const loggedTools = [...methodTools, 'content_read', 'init_workspace_sek',
-  'upgrade_workspace_sek', 'init_context_sek', 'init_course', 'sekundanten_start', 'describe_workspace_sek', 'workspace_tree_sek',
+  'next_step_sek', 'ai_requests_read_sek', 'memos_read_sek', 'memo_add_sek',
+  'ai_request_add_sek', 'ai_request_add_workspace_sek', 'ai_request_done_sek', 'ai_request_drop_sek',
+  'upgrade_workspace_sek', 'init_context_sek', 'init_course', 'sekundanten_start', 'describe_workspace_sek', 'service_course_read_sek', 'workspace_tree_sek',
   'file_read_sek', 'workspace_file_sek', 'material_add_sek', 'operation_lookup_sek', 'own_work_describe', 'own_work_list', 'course_overview',
   'own_work_read', 'own_work_result_read', 'own_work_create', 'own_work_commit', 'own_work_operation_read', 'own_work_operation_recover', 'course_folder_create', 'usage_log_choice_sek', 'usage_log_status_sek', 'usage_export_sek', 'usage_notice_acknowledge_sek', 'usage_logging_stop_sek', 'unknown_tool'] as const;
 const uuid = z.string().refine(isUuid);
@@ -55,10 +57,12 @@ export async function appendLog(destination: LogDestination, name: 'events.jsonl
         }
       }
     };
+    // Admission covers directory creation, rotation and O_CREAT as well as the append.
+    const beforeWrite = async () => { await options.beforeWrite?.(); await verify(); };
     let path = destination.path;
     for (const part of ['', ...(destination.under ? relativePath.parse(destination.under).split('/') : []), '_system', 'logs']) {
       if (part) {
-        await verify();
+        await beforeWrite();
         const parent = guards.at(-1)!.handle;
         path = join(path, part);
         await mkdir(process.platform === 'linux' ? heldPath(parent!.fd, part) : path, { mode: 0o700 })
@@ -83,7 +87,7 @@ export async function appendLog(destination: LogDestination, name: 'events.jsonl
       const older = await lstat(entry(archive), { bigint: true }).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
       if (older && (!older.isFile() || older.isSymbolicLink() || older.nlink !== 1n)) return 'unavailable';
       const verifyRotation = async () => {
-        await verify();
+        await beforeWrite();
         const latest = await lstat(entry(name), { bigint: true });
         if (!latest.isFile() || latest.isSymbolicLink() || latest.nlink !== 1n || !sameIdentity(current, latest)) throw Error('Changed log segment');
       };
@@ -93,10 +97,10 @@ export async function appendLog(destination: LogDestination, name: 'events.jsonl
       await verify();
     }
     const flags = creationFlags(constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NONBLOCK ?? 0), true);
+    await beforeWrite();
     const output = process.platform === 'linux' ? await openInHeldDirectory(parent!, name, flags) : await openFile(entry(name), flags, 0o600);
     handles.push(output);
-    await options.beforeWrite?.();
-    await verify();
+    await beforeWrite();
     await verifyRegular(entry(name), output);
     const written = await output.write(line);
     if (written.bytesWritten !== line.length) return 'unavailable';

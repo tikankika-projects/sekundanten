@@ -36,7 +36,7 @@ export async function checkChatGPTArchive(path) {
       server.args[0] !== './sekundanten.mjs' ||
       server.args[server.args.indexOf('--bundle') + 1] !== './method-manifest.json')
     throw new Error('Invalid plugin fields or launch arguments.');
-  for (const name of ['sekundanten.mjs', 'dist/index.js', 'method-manifest.json', 'package-lock.json',
+  for (const name of ['sekundanten.mjs', 'ps-launch.json', 'dist/index.js', 'method-manifest.json', 'package-lock.json',
     'workspace-layout.json', 'course-layout.json', 'course-kinds.json', 'context-declaration.json',
     'method-library-inventory.json', 'node_modules/@modelcontextprotocol/sdk/package.json'])
     if (!Object.hasOwn(files, name)) throw new Error(`Missing archive file: ${name}`);

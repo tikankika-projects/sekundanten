@@ -84,21 +84,64 @@ function facilityTest(needs, name, ...args) {
 }
 const storeTest = (...args) => facilityTest(storeNeeds, ...args);
 const nativeTest = (...args) => facilityTest(nativeNeeds, ...args);
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-function delayNextClaim(settings) {
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+const clocks = new WeakMap();
+function controlledClock(t, timers = true) {
+  let clock = clocks.get(t);
+  if (!clock) {
+    let time = 0, ticking = false;
+    t.mock.method(performance, 'now', () => time);
+    clock = {
+      advance(ms) { time += ms; if (ticking) t.mock.timers.tick(ms); },
+      timers() { if (!ticking) { t.mock.timers.enable({ apis: ['setTimeout'] }); ticking = true; } },
+      get now() { return time; },
+    };
+    clocks.set(t, clock);
+  }
+  if (timers) clock.timers();
+  return clock;
+}
+// Reach real contention, then spend the exact acquisition budget on the controlled clock.
+async function underContention(t, settings, budget, start = next => createUsageLock(next).acquire(budget)) {
+  const clock = controlledClock(t), reached = (() => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; })();
+  let settled = false, bound = false, closed = false;
+  const hooks = settings.testHooks;
+  const contender = { ...settings, testHooks: { ...hooks, lockStep: async (...args) => {
+    await hooks.lockStep?.(...args);
+    if (args[0] === 'bound') bound = true;
+    if (args[0] === 'contended') reached.resolve();
+    if (args[0] === 'closed') closed = true;
+  } } };
+  const observed = Promise.resolve(start(contender)).then(value => { settled = true; return { value }; }, error => { settled = true; return { error }; });
+  await Promise.race([reached.promise, observed.then(() => assert.fail('the operation did not reach contention'))]);
+  clock.advance(budget - 1); await nextTurn();
+  assert.equal(settled, false, 'contention cannot finish before its controlled budget');
+  clock.advance(1); await nextTurn();
+  assert.equal(settled, true, 'contention finishes at its controlled deadline');
+  const outcome = await observed;
+  // Expiry returns before an in-flight filesystem callback releases the claim.
+  while (bound && !closed) { await nextTurn(); clock.advance(0); }
+  if (outcome.error) throw outcome.error;
+  return outcome.value;
+}
+function delayNextClaim(settings, t) {
+  const clock = controlledClock(t, false);
   const previous = settings.testHooks.lockStep;
   let delayed = false;
   settings.testHooks.lockStep = async (...args) => {
     await previous?.(...args);
-    if (args[0] === 'claim' && !delayed) { delayed = true; await pause(1500); }
+    if (args[0] === 'claim' && !delayed) { delayed = true; clock.advance(1500); }
   };
   return () => assert.equal(delayed, true, 'the uncontended claim reached its delay');
 }
 
-facilityTest(['a child process'], 'delay: a storage capability probe waits for a slow child', { timeout: 30000 }, async t => {
-  const launch = childProcesses.spawnSync;
-  t.mock.method(childProcesses, 'spawnSync', (executable, _args, options) =>
-    launch(executable, ['-e', 'setTimeout(() => {}, 1500)'], options));
+facilityTest(['a child process'], 'diagnostic: storage facility probe accepts an empty child after a parent-clock advance', { timeout: 30000 }, async t => {
+  const launch = childProcesses.spawnSync, clock = controlledClock(t, false);
+  t.mock.method(childProcesses, 'spawnSync', (executable, _args, options) => {
+    assert.ok(options.timeout > 1500, 'the diagnostic child budget exceeds the controlled parent-clock advance');
+    clock.advance(1500);
+    return launch(executable, ['-e', ''], options);
+  });
   syncBuiltinESMExports();
   try { assert.deepEqual(await probeFacilities(['a child process']), {}); }
   finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
@@ -232,9 +275,9 @@ async function rows(directory) {
   return values;
 }
 
-async function orderedBatch(delayed = false) {
+async function orderedBatch(delayed = false, t) {
   await fixture(async ({ settings, folders }) => {
-    const checkDelay = delayed ? delayNextClaim(settings) : () => {};
+    const checkDelay = delayed ? delayNextClaim(settings, t) : () => {};
     let writes = 0, synced = false;
     settings.testHooks.write = async (file, bytes, position, pathname) => {
       if (isSegment(pathname)) writes++;
@@ -255,8 +298,8 @@ async function orderedBatch(delayed = false) {
     checkDelay();
   }, { lockWaitMs: 10000 });
 }
-storeTest('F1: settle writes one ordered batch and acknowledges it after sync', () => orderedBatch());
-storeTest('delay: F1 acknowledges its ordered batch after a slow uncontended claim', { timeout: 30000 }, () => orderedBatch(true));
+storeTest('F1: settle writes one ordered batch and acknowledges it after sync', t => orderedBatch(false, t));
+storeTest('delay: F1 acknowledges its ordered batch after a slow uncontended claim', { timeout: 30000 }, t => orderedBatch(true, t));
 
 test('F10: settle before workspace readiness creates nothing', async () => {
   await fixture(async ({ settings, root }) => {
@@ -270,7 +313,7 @@ test('F10: settle before workspace readiness creates nothing', async () => {
   });
 });
 
-storeTest('F11: held sync keeps settle pending and retains the lock', async () => {
+storeTest('F11: held sync keeps settle pending and retains the lock', async t => {
   await fixture(async ({ settings }) => {
     let entered, unblock;
     const started = new Promise(resolve => { entered = resolve; });
@@ -287,15 +330,15 @@ storeTest('F11: held sync keeps settle pending and retains the lock', async () =
       await Promise.race([started, pending.then(() => assert.fail('settle acknowledged before sync'))]);
       await new Promise(resolve => setImmediate(resolve));
       assert.equal(settled, false);
-      await assert.rejects(createUsageLock(settings).acquire(1000));
+      await assert.rejects(underContention(t, settings, 1000));
     } finally { unblock(); }
     assert.equal((await pending).kind, 'recorded');
   });
 });
 
-async function retainedRowBytes(delayed = false) {
+async function retainedRowBytes(delayed = false, t) {
   await fixture(async ({ settings, folders, row, segment, at }) => {
-    const checkDelay = delayed ? delayNextClaim(settings) : () => {};
+    const checkDelay = delayed ? delayNextClaim(settings, t) : () => {};
     const fresh = Buffer.from('  ' + JSON.stringify(row(at(0))) + ' \r\n');
     const name = await segment(Buffer.concat([line(row(at(-31 * day))), fresh]));
     const log = await openUsageLog(settings);
@@ -305,8 +348,8 @@ async function retainedRowBytes(delayed = false) {
     checkDelay();
   });
 }
-storeTest('S1: expiry removes old rows and keeps younger row bytes unchanged', () => retainedRowBytes());
-storeTest('delay: S1 retains exact younger row bytes after a slow uncontended claim', { timeout: 30000 }, () => retainedRowBytes(true));
+storeTest('S1: expiry removes old rows and keeps younger row bytes unchanged', t => retainedRowBytes(false, t));
+storeTest('delay: S1 retains exact younger row bytes after a slow uncontended claim', { timeout: 30000 }, t => retainedRowBytes(true, t));
 
 storeTest('S2: an all-expired segment is removed', async () => {
   await fixture(async ({ settings, row, segment, at }) => {
@@ -486,7 +529,7 @@ storeTest('settle rechecks enabled and permission after admission', async () => 
   });
 });
 
-async function checkedPreparation(delayed = false) {
+async function checkedPreparation(delayed = false, t) {
   await fixture(async ({ settings, folders }) => {
     settings.lockWaitMs = 10000;
     let checks = 0, prepared = false;
@@ -496,15 +539,15 @@ async function checkedPreparation(delayed = false) {
     assert.deepEqual(await segments(folders.parent), []);
     settings.check = async () => {};
     settings.prepare = async () => { prepared = true; assert.deepEqual(await segments(folders.parent), []); };
-    const checkDelay = delayed ? delayNextClaim(settings) : () => {};
+    const checkDelay = delayed ? delayNextClaim(settings, t) : () => {};
     session = (await openUsageLog(settings)).session('client', 'unknown');
     assert.equal((await session.settle(facts, [], true)).kind, 'recorded');
     assert.equal(prepared, true);
     checkDelay();
   });
 }
-storeTest('A2a and A2b: settle checks after acquisition and prepare precedes the first segment', () => checkedPreparation());
-storeTest('delay: A2a and A2b prepare and record after a slow uncontended claim', { timeout: 30000 }, () => checkedPreparation(true));
+storeTest('A2a and A2b: settle checks after acquisition and prepare precedes the first segment', t => checkedPreparation(false, t));
+storeTest('delay: A2a and A2b prepare and record after a slow uncontended claim', { timeout: 30000 }, t => checkedPreparation(true, t));
 
 storeTest('D10 writes into a UUID process folder with private files and directories', async () => {
   await fixture(async ({ settings, folders }) => {

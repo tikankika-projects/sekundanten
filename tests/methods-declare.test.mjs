@@ -1,8 +1,10 @@
+import { expectedActionForm } from './field-labels.mjs';
 import { validateShellCredential } from '../dist/launch-route.js';
 import { credentialEnvironment } from './helpers.mjs';
 import { cleanupAfterTest } from './helpers.mjs';
 import { z } from 'zod';
-import { methodInput, workspaceTreeToolInput, workspaceFileToolInput } from '../dist/shell-declarations.js';
+import { methodInput } from '../dist/shell-declarations.js';
+import { emptyToolInput } from '../dist/tool-inputs.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -90,15 +92,15 @@ for (const options of [{ bound: false }, { mode: 'box' }]) test(`describe omits 
   assert.equal(Object.hasOwn(described, 'callLog'), false);
 });
 
-test('methods declaration has the exact component and native scope after existing declarations', async t => {
-  const f = await setup(t, { route: 'shell' });
+for (const mode of ['local', 'box']) test(`methods declaration has the exact component and native scope after existing declarations: ${mode}`, async t => {
+  const f = await setup(t, { route: 'shell', mode });
   const discovery = await call(f.client, 'support_discover');
   const described = await call(f.client, 'describe_workspace_sek');
   const components = described.components.filter(component => component.kind === 'methods');
   assert.equal(components.length, 1);
   assert.deepEqual(components[0], {
     kind: 'methods', id: 'methods', label: 'Teori', scope: { ref: 'scope:methods', kind: 'methods' },
-    operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', inputSchema: z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }) }],
+    operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', ...expectedActionForm(z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }), 'method_read_sek') }],
     state: 'available', stateLabel: { sv: 'Metodstödet är tillgängligt', en: 'Method support is available' },
     presentation: ['list'], listing: { order: null },
     releaseIdentity: discovery.releaseIdentity,
@@ -111,8 +113,8 @@ test('methods declaration has the exact component and native scope after existin
   });
   assert.equal(described.components.at(-1), components[0]);
   assert.deepEqual(described.scopes.map(scope => scope.ref), ['scope:workspace', 'scope:methods']);
-  assert.deepEqual(described.scopes[1], { ref: 'scope:methods', kind: 'methods',
-    operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', inputSchema: z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }) }] });
+  assert.deepEqual(described.scopes[1], { ref: 'scope:methods', kind: 'methods', label: { sv: 'Teori', en: 'Theory' },
+    operations: [{ name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', ...expectedActionForm(z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }), 'method_read_sek') }] });
   const tools = (await f.client.listTools()).tools.map(tool => tool.name);
   assert.ok(tools.includes(described.scopes[1].operations[0].tool));
 });
@@ -219,22 +221,36 @@ test('methods declaration changes only the call log and preserves delivery and t
   assert.equal(calls.filter(row => row.tool === 'describe_workspace_sek').length, 2);
 });
 
-test('methods declaration leaves box describe unchanged and exposes no method scope or component', async t => {
+test('box describe labels the workspace and exposes methods without writing a log', async t => {
   const f = await setup(t, { mode: 'box' });
   const before = await snapshot(f.root), logs = await strictSnapshot(f.logs);
   const described = await call(f.client, 'describe_workspace_sek');
-  assert.equal(described.components.some(component => component.kind === 'methods'), false);
-  assert.equal(described.scopes.some(scope => scope.ref === 'scope:methods'), false);
-  assert.deepEqual(described.components, [{ kind: 'own', folder: 'own', state: 'present',
+  assert.equal(described.components.filter(component => component.kind === 'methods').length, 1);
+  assert.deepEqual(described.components.filter(component => component.kind === 'own'), [{ kind: 'own', folder: 'own', actions: [], state: 'present',
     stateLabel: { sv: 'Mappen finns', en: 'Folder present' }, links: [{ rel: 'folder', ref: 'sek-entry:b3du' }] }]);
-  assert.deepEqual(described.scopes, [{ ref: 'scope:workspace', kind: 'workspace', listing: { order: {
+  assert.deepEqual(described.components.map(component => component.kind), ['own', 'memos', 'ai-requests', 'methods']);
+  for (const id of ['memos', 'ai-requests']) {
+    const component = described.components.find(component => component.id === id);
+    assert.deepEqual(component.scope, { ref: 'scope:workspace', kind: 'workspace' });
+    assert.equal(component.operations.length, 1);
+    assert.deepEqual(component.operations[0].args, { scopeRef: 'scope:workspace', componentId: id });
+  }
+  assert.deepEqual(described.scopes, [{ ref: 'scope:workspace', kind: 'workspace', label: { sv: 'Studiemappen', en: 'Study folder' }, listing: { order: {
     sv: 'Mappar visas före filer. Namnen följer en fast teckenordning: A–Z före a–z och till exempel ä, å och ö efter z. Innehållet i en mapp följer direkt efter mappen.',
     en: 'Folders come before files. Names follow a fixed character order: A–Z before a–z, and for example ä, å and ö after z. Each folder is followed immediately by its contents.',
-  } }, operations: [
-    { name: 'tree.list', kind: 'read', label: { sv: 'Visa mappar och filer', en: 'Show folders and files' }, tool: 'workspace_tree_sek', inputSchema: z.toJSONSchema(workspaceTreeToolInput, { target: 'draft-7', io: 'input' }) },
-    { name: 'file.read', kind: 'read', label: { sv: 'Läs en fil', en: 'Read a file' }, tool: 'file_read_sek', aliases: ['workspace_file_sek'], inputSchema: z.toJSONSchema(workspaceFileToolInput, { target: 'draft-7', io: 'input' }) },
+  } }, topBar: [{ scopeRef: 'scope:workspace', componentId: 'memos', label: { sv: 'Memon', en: 'Memos' } },
+    { scopeRef: 'scope:workspace', componentId: 'ai-requests', label: { sv: 'AI-uppdrag', en: 'AI requests' } }], operations: [
+    { name: 'tree.list', kind: 'read', label: { sv: 'Visa mappar och filer', en: 'Show folders and files' }, tool: 'workspace_tree_sek', args: { scope: 'scope:workspace' }, ...expectedActionForm({
+      $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object',
+      properties: { scope: { type: 'string', title: 'Scope' } }, required: ['scope'], additionalProperties: false,
+    }, 'workspace_tree_sek') },
+    { name: 'file.read', tool: 'file_read_sek', aliases: ['workspace_file_sek'] },
+    { name: 'support_discover', kind: 'operation', label: { sv: 'Börja med Sekundanten', en: 'Start with Sekundanten' }, tool: 'support_discover', args: {}, ...expectedActionForm(z.toJSONSchema(emptyToolInput, { target: 'draft-7', io: 'input' }), 'support_discover') },
+    { name: 'support_prepare', kind: 'operation', label: { sv: 'Hämta metodstöd', en: 'Get method support' }, tool: 'support_prepare', ...expectedActionForm(z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }), 'support_prepare') },
+  ] }, { ref: 'scope:methods', kind: 'methods', label: { sv: 'Teori', en: 'Theory' }, operations: [
+    { name: 'method.read', kind: 'operation', label: { sv: 'Läs', en: 'Read' }, tool: 'method_read_sek', ...expectedActionForm(z.toJSONSchema(methodInput, { target: 'draft-7', io: 'input' }), 'method_read_sek') },
   ] }]);
-  assert.equal((await f.client.listTools()).tools.some(tool => tool.name === 'method_read_sek'), false);
+  assert.equal((await f.client.listTools()).tools.some(tool => tool.name === 'method_read_sek'), true);
   assert.deepEqual(await snapshot(f.root), before);
   assert.deepEqual(await strictSnapshot(f.logs), logs);
 });

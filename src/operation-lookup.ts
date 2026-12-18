@@ -7,9 +7,10 @@ import { unsupportedDrive } from './platform.js';
 import { operationLookupInput, boundOperationLookupAction } from './shell-declarations.js';
 import { workspaceExtension } from './workspace-contract.js';
 import { writerCallAlive } from './writer-calls.js';
+import type { NotesTools } from './notes-tools.js';
 
 /** The save and import journals are read without a writer lock. Prepared records cannot prove publication or absence. */
-export async function operationLookup(value: unknown, instance: string, saves?: () => Promise<OwnWorkStore>, imports?: MaterialAdd): Promise<Record<string, unknown>> {
+export async function operationLookup(value: unknown, instance: string, saves?: () => Promise<OwnWorkStore>, imports?: MaterialAdd, notes?: NotesTools): Promise<Record<string, unknown>> {
   const envelope = { contractVersion: workspaceExtension, instance };
   const parsed = operationLookupInput.safeParse(value);
   if (!parsed.success) {
@@ -23,6 +24,18 @@ export async function operationLookup(value: unknown, instance: string, saves?: 
   const unknown = () => ({ ...envelope, ...(workspace ? { workspace } : {}), ok: false, code: 'UNKNOWN', effect: 'unknown',
     message: saveOutcomeUnknown.sv, personTexts: saveOutcomeUnknown,
     actions: [boundOperationLookupAction(parsed.data.operationId)] });
+  if (notes) {
+    if (!saves && !imports) return notes.lookup(parsed.data.operationId);
+    const ordinary = await operationLookup(value, instance, saves, imports);
+    if ((ordinary.reason as { code?: string } | undefined)?.code === 'DRIVE_UNSUPPORTED') return ordinary;
+    const noted = await notes.lookup(parsed.data.operationId);
+    if (ordinary.code === 'PS_NOT_READY' && noted.code === 'WORKSPACE_BINDING_CHANGED') return ordinary;
+    // Independent journals may contain the same id: neither receipt can then
+    // establish which act the caller meant. A damaged notes record stays unknown.
+    if (noted.code === 'NOT_FOUND') return ordinary;
+    if (ordinary.code === 'NOT_FOUND') return noted;
+    return unknown();
+  }
   if (writerCallAlive(parsed.data.operationId)) return unknown();
   // A live writer can still publish; inspect neither journal until its handler has settled.
   const imported = await imports?.lookup(value);

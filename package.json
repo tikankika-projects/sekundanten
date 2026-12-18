@@ -1,6 +1,6 @@
 {
   "name": "sekundanten",
-  "version": "0.0.35",
+  "version": "0.0.36",
   "private": true,
   "type": "module",
   "description": "Local MCP method delivery for Sekundanten",
@@ -8,7 +8,8 @@
     "node": ">=24.11"
   },
   "bin": {
-    "sekundanten": "dist/index.js"
+    "sekundanten": "dist/index.js",
+    "sekundanten-box-setup": "dist/box-setup.js"
   },
   "scripts": {
     "package": "node scripts/package.mjs",

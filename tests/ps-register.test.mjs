@@ -41,7 +41,7 @@ async function check(f, value) {
 
 test('confirmed real tools derive the nine-column register across two courses, own work, imports and method copies', async t => {
   const f = await logFixture(t), setup = await f.initialise();
-  let value = await register(f); assert.equal(value.length, 38); await check(f, value);
+  let value = await register(f); assert.equal(value.length, 75); await check(f, value);
   const first = await course(f, setup.workspace.ref, 'Fabricated first course'), second = await course(f, setup.workspace.ref, 'Fabricated second course');
   await save(f, { title: 'Fabricated own note' });
   for (const selected of [first, second]) await save(f, { course: selected, folder: 'notes' });
@@ -49,9 +49,9 @@ test('confirmed real tools derive the nine-column register across two courses, o
   assert.equal((await f.call('material_add_sek', req)).receipt.outcome, 'confirmed');
   await writeFile(join(f.root, 'Eget material/Old.md'), '---\nsek: {format: 1}\n---\nConstructed older file.\n');
   await save(f, { title: 'Fabricated final trigger' });
-  value = await register(f); await check(f, value); assert.equal(value.length, 117);
+  value = await register(f); await check(f, value); assert.equal(value.length, 154);
   assert.equal(value.filter(row => row.kind === 'own_work').length, 4); assert.equal(value.filter(row => row.kind === 'import').length, 1);
-  assert.equal(value.filter(row => row.kind === 'course').length, 2); assert.equal(value.filter(row => row.kind === 'sekundanten-method').length, 110);
+  assert.equal(value.filter(row => row.kind === 'course').length, 3); assert.equal(value.filter(row => row.kind === 'sekundanten-method').length, 146);
   assert.equal(value.some(row => /Old.md|ps-manifest|\.ps\.json/.test(row.path)), false);
   for (const selected of [first, second]) {
     const unit = (await json(join(f.root, selected, '_system/kurs.json'))).ps.id;

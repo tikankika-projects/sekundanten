@@ -9,7 +9,7 @@ import { serviceEnvironment, checkoutDiagnostics, credentialEnvironment } from '
 import { stateFolderNotice } from '../dist/person-texts.js';
 
 for (const mode of ['local', 'box', 'reader']) for (const personLanguage of [null, 'en', 'EN', 'sv-SE', 'x-private', 'i-klingon', 'en-GB-oed']) {
-  test(`shell declarations in ${mode} echo explicit language ${personLanguage} with amendment 0.0.19`, async t => {
+  test(`shell declarations in ${mode} echo explicit language ${personLanguage} with amendment 0.0.45`, async t => {
     const client = new Client({ name: 'fabricated-declaration-proof', version: '1' }, {
       capabilities: { experimental: { 'nova-ps-extension': { personLanguage } } },
     });
@@ -23,7 +23,7 @@ for (const mode of ['local', 'box', 'reader']) for (const personLanguage of [nul
     assert.doesNotMatch(client.getInstructions(), /Mention this notice to the person once at the start: Det här är en testversion/);
     const selectedLanguage = personLanguage?.toLowerCase() === 'en' ? 'en' : 'sv';
     assert.equal(reply.language, selectedLanguage);
-    assert.match(reply.notice, selectedLanguage === 'en' ? /This is a test version/ : /Det här är en testversion/);
+    assert.match(mode === 'box' ? reply.notice[selectedLanguage] : reply.notice, selectedLanguage === 'en' ? /This is a test version/ : /Det här är en testversion/);
     if (mode !== 'box') {
     const start = (await client.callTool({ name: 'sekundanten_start', arguments: {} })).structuredContent;
     assert.equal(start.notice, reply.notice);
@@ -38,15 +38,20 @@ for (const mode of ['local', 'box', 'reader']) for (const personLanguage of [nul
       : /^I studiemappens _system\/logs loggar Sekundanten vilka verktyg som används och när\./);
     assert.equal(start.say[5],stateFolderNotice[selectedLanguage]);
     }
-    assert.equal(reply.declareAmendment, '0.0.19');
+    assert.equal(reply.declareAmendment, '0.0.45');
     assert.equal(reply.serviceMode, 'ordinary');
     assert.equal(personViewEvidence(reply, reply).firstSentence,
-      reply.personTexts.workspaceNotSetUp[selectedLanguage]);
+      mode === 'box' ? reply.description[selectedLanguage] : reply.personTexts.workspaceNotSetUp[selectedLanguage]);
     assert.deepEqual(reply.gate, { running: false });
     assert.deepEqual(reply.catalogue, { complete: true, nextCursor: null });
     for (const key of ['serviceName', 'description', 'dataLocationText', 'authenticationText', 'summary'])
       for (const language of ['sv', 'en']) assert.equal(typeof reply[key][language], 'string', `${key}.${language}`);
-    assert.equal(reply.navigation.order, null);
+    if (mode === 'box') {
+      const courses = reply.navigation.items.find(item => item.componentId === 'courses');
+      assert.ok(courses);
+      assert.deepEqual(reply.navigation.order, [courses.id,
+        ...reply.navigation.items.filter(item => item !== courses).map(item => item.id)]);
+    } else assert.equal(reply.navigation.order, null);
     for (const item of reply.navigation.items)
       assert.ok(reply.scopes.some(scope => scope.ref === item.scopeRef));
     const tools = (await client.listTools()).tools;
@@ -61,13 +66,16 @@ for (const mode of ['local', 'box', 'reader']) for (const personLanguage of [nul
       for (const key of Object.keys(action.inputSchema.properties)) assert.ok(Object.hasOwn(tool.inputSchema.properties, key));
     }
     assert.ok(reply.actions.some(action => action.tool === 'workspace_tree_sek'));
-    assert.equal(reply.actions.some(action => action.tool === 'method_read_sek'), mode !== 'box');
+    assert.equal(reply.actions.some(action => action.tool === 'method_read_sek'), true);
     if (mode === 'reader') {
       assert.equal(reply.readOnly, true);
       assert.match(reply.description.en, /saving happens in the AI client/i);
       assert.match(reply.dataLocationText.en, /call log.*method-delivery log/);
     }
     const workspace = reply.scopes.find(scope => scope.ref === 'scope:workspace');
+    assert.deepEqual(workspace.label, { sv: 'Studiemappen', en: 'Study folder' });
+    assert.deepEqual(reply.scopes.find(scope => scope.ref === 'scope:methods').label,
+      { sv: 'Teori', en: 'Theory' });
     assert.equal(typeof workspace.listing.order.sv, 'string');
     for (const component of reply.components.filter(component => component.folder)) {
       assert.equal(typeof component.stateLabel.sv, 'string');

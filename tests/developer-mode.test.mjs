@@ -4,7 +4,36 @@ import { spawnSync } from 'node:child_process';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { temporaryDirectory } from './helpers.mjs';
-import { serviceConfiguration } from '../dist/service-config.js';
+import { serviceConfiguration, boxUsageConfiguration } from '../dist/service-config.js';
+
+test('box usage mode and directory are an explicit pair independent of local defaults', () => {
+  assert.equal(boxUsageConfiguration({ mode: 'box' }), undefined);
+  for (const serviceMode of ['ordinary', 'developer'])
+    assert.deepEqual(boxUsageConfiguration({ mode: 'box', serviceMode, usageDirectory: '/fabricated/private' }),
+      { serviceMode, usageDirectory: '/fabricated/private' });
+  for (const options of [
+    { mode: 'local', serviceMode: 'developer', usageDirectory: '/fabricated/private' },
+    { mode: 'box', serviceMode: 'developer' }, { mode: 'box', usageDirectory: '/fabricated/private' },
+    { mode: 'box', serviceMode: '' , usageDirectory: '/fabricated/private' },
+    { mode: 'box', serviceMode: 'experimental', usageDirectory: '/fabricated/private' },
+    { mode: 'box', serviceMode: 'ordinary', usageDirectory: '' },
+    { mode: 'box', serviceMode: 'ordinary', usageDirectory: '/fabricated/private', developerMode: 'false' },
+  ]) assert.throws(() => boxUsageConfiguration(options), { code: 'INCOMPATIBLE_OPTIONS' });
+});
+
+for (const option of ['--service-mode', '--usage-log-dir']) test(`duplicate ${option} is refused before serving`, () => {
+  const result = spawnSync(process.execPath, ['dist/index.js', '--mode', 'box', option, 'ordinary', option, 'developer'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /INCOMPATIBLE_OPTIONS/);
+});
+
+test('adopted box logging refuses an absent state allocation before creating state', async t => {
+  const outer = await temporaryDirectory(t, 'box-state-'), state = join(outer, 'absent');
+  const result = spawnSync(process.execPath, ['dist/index.js', '--mode', 'box', '--service-mode', 'ordinary',
+    '--usage-log-dir', join(outer, 'usage'), '--client-label', 'fabricated-state'], { encoding: 'utf8', env: { ...process.env, SEKUNDANTEN_STATE_DIR: state } });
+  assert.equal(result.status, 1); assert.match(result.stderr, /INCOMPATIBLE_OPTIONS/);
+  await assert.rejects(lstat(state), { code: 'ENOENT' });
+});
 
 for (const [value, mode] of [[undefined, 'ordinary'], ['false', 'ordinary'], ['true', 'developer']]) {
   test(`developer setting ${String(value)} selects ${mode}`, () => {

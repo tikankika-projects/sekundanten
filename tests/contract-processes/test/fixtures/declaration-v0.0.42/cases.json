@@ -1,0 +1,373 @@
+{
+  "version": "0.0.42",
+  "cases": [
+    {
+      "id": "operation-permanent",
+      "schemaPath": "#/$defs/action",
+      "valid": true,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": "permanent"
+      }
+    },
+    {
+      "id": "operation-recoverable",
+      "schemaPath": "#/$defs/action",
+      "valid": true,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": "recoverable"
+      }
+    },
+    {
+      "id": "invalid-deletes-soft",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": "soft"
+      }
+    },
+    {
+      "id": "invalid-deletes-boolean",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": true
+      }
+    },
+    {
+      "id": "invalid-deletes-null",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": null
+      }
+    },
+    {
+      "id": "invalid-deletes-array",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "operation",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "deletes": [
+          "permanent"
+        ]
+      }
+    },
+    {
+      "id": "read-permanent",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "read",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "permanent"
+      }
+    },
+    {
+      "id": "read-recoverable",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "read",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "recoverable"
+      }
+    },
+    {
+      "id": "lookup-permanent",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "lookup",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "permanent"
+      }
+    },
+    {
+      "id": "lookup-recoverable",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "lookup",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "recoverable"
+      }
+    },
+    {
+      "id": "replay-permanent",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "replay",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "permanent"
+      }
+    },
+    {
+      "id": "replay-recoverable",
+      "schemaPath": "#/$defs/action",
+      "valid": false,
+      "value": {
+        "name": "fabricated-remove",
+        "kind": "replay",
+        "label": {
+          "en": "Fabricated remove"
+        },
+        "tool": "fabricated_remove",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "confirm": {
+          "question": {
+            "en": "Delete Fabricated.txt?"
+          },
+          "yes": {
+            "en": "Delete"
+          },
+          "no": {
+            "en": "Cancel"
+          }
+        },
+        "operationId": "issued:fabricated",
+        "deletes": "recoverable"
+      }
+    }
+  ]
+}

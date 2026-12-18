@@ -10,10 +10,18 @@ import test from 'node:test';
 import { createUsageLock, createUsageRows, familyTexts, openUsageLog, resolveUsageFolders } from '../src/usage-log.ts';
 
 const storeNeeds = process.platform === 'win32' ? ['an exclusive file lock'] : ['a Unix socket'];
-const facilities = await probeFacilities(storeNeeds);
+const symlinkNeeds = process.platform === 'win32' ? ['a file symlink'] : [];
+const facilities = await probeFacilities([...storeNeeds, ...symlinkNeeds]);
+const fileSymlinkSkip = facilities['a file symlink'] ? 'Windows refused symbolic links; Developer Mode or the symlink privilege is required' : false;
 async function probeFacilities(needs) {
   const refused = {}, root = await realpath(await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'uf-')));
   try {
+    if (needs.includes('a file symlink')) {
+      const target = join(root, 'target');
+      await writeFile(target, 'fabricated probe', { mode: 0o600 });
+      try { await symlink(target, join(root, 'link'), 'file'); }
+      catch (error) { if (error.code !== 'EPERM') throw error; refused['a file symlink'] = error; }
+    }
     if (needs.includes('a Unix socket')) {
       const server = probeServer(peer => peer.destroy()); let peer;
       try {
@@ -69,13 +77,53 @@ const facts = { tool: 'inspect', outcome: 'ok', code: 'OK', durationMs: 2, resul
 const line = value => Buffer.from(JSON.stringify(value) + '\n');
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const pending = pathname => basename(pathname).startsWith('.usage-pending-');
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-function delayNextClaim(settings) {
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+const clocks = new WeakMap();
+function controlledClock(t, timers = true) {
+  let clock = clocks.get(t);
+  if (!clock) {
+    let time = 0, ticking = false;
+    t.mock.method(performance, 'now', () => time);
+    clock = {
+      advance(ms) { time += ms; if (ticking) t.mock.timers.tick(ms); },
+      timers() { if (!ticking) { t.mock.timers.enable({ apis: ['setTimeout'] }); ticking = true; } },
+      get now() { return time; },
+    };
+    clocks.set(t, clock);
+  }
+  if (timers) clock.timers();
+  return clock;
+}
+// Reach real contention, then spend the exact acquisition budget on the controlled clock.
+async function underContention(t, settings, budget, start = next => createUsageLock(next).acquire(budget)) {
+  const clock = controlledClock(t), reached = (() => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; })();
+  let settled = false, bound = false, closed = false;
+  const hooks = settings.testHooks;
+  const contender = { ...settings, testHooks: { ...hooks, lockStep: async (...args) => {
+    await hooks.lockStep?.(...args);
+    if (args[0] === 'bound') bound = true;
+    if (args[0] === 'contended') reached.resolve();
+    if (args[0] === 'closed') closed = true;
+  } } };
+  const observed = Promise.resolve(start(contender)).then(value => { settled = true; return { value }; }, error => { settled = true; return { error }; });
+  await Promise.race([reached.promise, observed.then(() => assert.fail('the operation did not reach contention'))]);
+  clock.advance(budget - 1); await nextTurn();
+  assert.equal(settled, false, 'contention cannot finish before its controlled budget');
+  clock.advance(1); await nextTurn();
+  assert.equal(settled, true, 'contention finishes at its controlled deadline');
+  const outcome = await observed;
+  // Expiry returns before an in-flight filesystem callback releases the claim.
+  while (bound && !closed) { await nextTurn(); clock.advance(0); }
+  if (outcome.error) throw outcome.error;
+  return outcome.value;
+}
+function delayNextClaim(settings, t) {
+  const clock = controlledClock(t, false);
   const previous = settings.testHooks.lockStep;
   let delayed = false;
   settings.testHooks.lockStep = async (...args) => {
     await previous?.(...args);
-    if (args[0] === 'claim' && !delayed) { delayed = true; await pause(1500); }
+    if (args[0] === 'claim' && !delayed) { delayed = true; clock.advance(1500); }
   };
   return () => assert.equal(delayed, true, 'the uncontended claim reached its delay');
 }
@@ -242,10 +290,10 @@ for (const kind of ['hard link', 'oversized']) storeTest(`export rejects ${kind}
   assert.equal(log.state, 'unusable'); assert.equal((await session.admit(true)).kind, 'stop');
 }));
 
-async function heldExportPublication(delayed = false) {
+async function heldExportPublication(delayed = false, t) {
   return fixture(async ({ settings, destination, row, segment, copy }) => {
     settings.lockWaitMs = 10000;
-    const checkDelay = delayed ? delayNextClaim(settings) : () => {};
+    const checkDelay = delayed ? delayNextClaim(settings, t) : () => {};
     const previous = line(row(-1000)); await copy(previous); await segment(line(row()));
     const entered = deferred(), held = deferred(); let done = false;
     settings.testHooks.sync = async (file, pathname) => { if (pending(pathname)) { entered.resolve(); await held.promise; } await file.sync(); };
@@ -253,7 +301,7 @@ async function heldExportPublication(delayed = false) {
     await Promise.race([entered.promise, exporting.then(() => assert.fail('export did not reach its held sync'))]);
     try {
       assert.equal(done, false); assert.deepEqual(await readFile(destination), previous);
-      await assert.rejects(async () => { const release = await createUsageLock(settings).acquire(500); await release(); });
+      await assert.rejects(underContention(t, settings, 500));
     } finally { held.resolve(); }
     assert.equal((await exporting).status, 'exported');
     checkDelay();
@@ -261,14 +309,14 @@ async function heldExportPublication(delayed = false) {
 }
 
 storeTest('export publication waits for temporary sync and holds the same parent lock', { timeout: 30000 },
-  () => heldExportPublication());
+  t => heldExportPublication(false, t));
 storeTest('delay: export publication survives a slow uncontended claim', { timeout: 30000 },
-  () => heldExportPublication(true));
+  t => heldExportPublication(true, t));
 
-async function failedExportPublication(operation, delayed = false) {
+async function failedExportPublication(operation, delayed = false, t) {
   return fixture(async ({ settings, destination, row, segment, copy }) => {
     const previous = line(row(-1000)); await copy(previous); const sourceBytes = line(row()), source = await segment(sourceBytes);
-    const checkDelay = delayed ? delayNextClaim(settings) : () => {};
+    const checkDelay = delayed ? delayNextClaim(settings, t) : () => {};
     const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client');
     await session.admit(true);
     if (operation === 'write') settings.testHooks.write = async () => { throw new Error('fabricated export write failure'); };
@@ -282,15 +330,15 @@ async function failedExportPublication(operation, delayed = false) {
 
 for (const operation of ['write', 'sync']) {
   storeTest(`failed export ${operation} preserves the previous copy and the usable gate`,
-    () => failedExportPublication(operation));
+    t => failedExportPublication(operation, false, t));
   storeTest(`delay: failed export ${operation} preserves the gate after a slow claim`, { timeout: 30000 },
-    () => failedExportPublication(operation, true));
+    t => failedExportPublication(operation, true, t));
 }
 
-async function refusedExportCheck(delayed = false) {
+async function refusedExportCheck(delayed = false, t) {
   return fixture(async ({ settings, row, segment }) => {
     await segment(line(row()));
-    const checkDelay = delayed ? delayNextClaim(settings) : () => {};
+    const checkDelay = delayed ? delayNextClaim(settings, t) : () => {};
     const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client'); await session.admit(true);
     settings.check = async () => { throw new Error('fabricated export refusal'); };
     assert.deepEqual(await log.export(), failed); assert.equal(log.state, 'usable');
@@ -298,16 +346,20 @@ async function refusedExportCheck(delayed = false) {
   });
 }
 
-storeTest('a refused export service check does not create a new stop', () => refusedExportCheck());
+storeTest('a refused export service check does not create a new stop', t => refusedExportCheck(false, t));
 storeTest('delay: a refused export service check preserves the gate after a slow claim', { timeout: 30000 },
-  () => refusedExportCheck(true));
+  t => refusedExportCheck(true, t));
 
-storeTest('an export lock timeout leaves the gate unchanged', async () => fixture(async ({ settings, row, segment }) => {
+storeTest('an export lock timeout leaves the gate unchanged', async t => fixture(async ({ settings, row, segment }) => {
   settings.lockWaitMs = 500; await segment(line(row()));
   const log = await openUsageLog(settings), session = log.session('client', 'fabricated-client'); await session.admit(true);
   const release = await createUsageLock(settings).acquire();
-  try { assert.deepEqual(await log.export(), failed); assert.equal(log.state, 'usable'); }
-  finally { await release(); }
+  const hooks = settings.testHooks;
+  try {
+    assert.deepEqual(await underContention(t, settings, 500, next => { settings.testHooks = next.testHooks; return log.export(); }), failed);
+    assert.equal(log.state, 'usable');
+  }
+  finally { settings.testHooks = hooks; await release(); }
 }));
 
 storeTest('successful export never clears an existing stop', async () => fixture(async ({ settings, row, segment }) => {
@@ -347,7 +399,7 @@ for (const change of ['introduced', 'replaced']) storeTest(`a destination ${chan
   assert.deepEqual(await log.export(), failed); assert.deepEqual(await readFile(destination), concurrent); assert.equal(log.state, 'usable');
 }));
 
-storeTest('unsafe previous export targets are neither followed nor replaced', async () => fixture(async ({ settings, root, destination, row, segment }) => {
+storeTest('unsafe previous export targets are neither followed nor replaced', { skip: fileSymlinkSkip }, async () => fixture(async ({ settings, root, destination, row, segment }) => {
   await segment(line(row())); const foreign = join(root, 'foreign.jsonl'), bytes = line(row(-1000)); await writeFile(foreign, bytes, { mode: 0o600 });
   await symlink(foreign, destination);
   assert.deepEqual(await (await openUsageLog(settings)).export(), failed);
@@ -450,7 +502,8 @@ for (const changed of [false, true]) storeTest(`a publication-boundary service r
   assert.equal(log.state, changed ? 'unusable' : 'usable');
 }));
 
-storeTest('export drains an accepted settle before starting its lock budget and snapshots that batch', async () => fixture(async ({ settings, destination }) => {
+storeTest('export drains an accepted settle before starting its lock budget and snapshots that batch', async t => fixture(async ({ settings, destination }) => {
+  const clock = controlledClock(t);
   settings.lockWaitMs = 500;
   const entered = deferred(), held = deferred();
   settings.testHooks.sync = async (file, pathname) => {
@@ -461,7 +514,7 @@ storeTest('export drains an accepted settle before starting its lock budget and 
   const settling = session.settle(facts, [], true);
   await Promise.race([entered.promise, settling.then(() => assert.fail('settle did not reach its held sync'))]);
   let done = false; const exporting = log.export(); exporting.then(() => { done = true; });
-  try { await new Promise(resolve => setTimeout(resolve, 600)); assert.equal(done, false); }
+  try { clock.advance(600); await nextTurn(); assert.equal(done, false); }
   finally { held.resolve(); }
   assert.equal((await settling).kind, 'recorded'); assert.equal((await exporting).entries, 2);
   assert.deepEqual(values(await readFile(destination)).map(row => row.kind), ['connection.open', 'call']);
@@ -565,7 +618,7 @@ storeTest('export reads retained rows while the in-memory choice is off', async 
 }));
 
 for (const kind of ['symlink', 'hard link', 'directory', 'mode', 'owner']) storeTest(`unsafe derived ${kind} entries are skipped without changing the logging gate`, {
-  skip: process.platform === 'win32' && ['mode', 'owner'].includes(kind) ? 'POSIX ownership and mode bits do not apply on Windows' : false,
+  skip: process.platform === 'win32' && ['mode', 'owner'].includes(kind) ? 'POSIX ownership and mode bits do not apply on Windows' : kind === 'symlink' && fileSymlinkSkip,
 }, async () => fixture(async ({ settings, root, destination, row, segment }) => {
   const sourceBytes = line(row()), source = await segment(sourceBytes), foreign = join(root, 'foreign-copy.jsonl');
   await writeFile(foreign, sourceBytes, { mode: 0o600 });

@@ -125,16 +125,16 @@ test('README describes the method tools as one complete JSON text block', async 
   assert.doesNotMatch(readme, /The method tools return structured results and the same information as JSON text/);
 });
 
-test('README states the own-client log-root contract gap beside the call-log bounds', async () => {
+test('README distinguishes recorded-root logging checks, bootstrap and unseen client folders', async () => {
   const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
   const gaps = readme.split('\n').find(line => line.startsWith('The call log has no enforced'));
-  assert.ok(gaps, 'Expected the call-log bounds and visible-folder gap together');
+  assert.ok(gaps, 'Expected call-log bounds and root-observation limits together');
   assert.match(gaps, /no enforced total byte limit or retention period/);
-  assert.match(gaps, /On your own AI-client connection without a launcher, Sekundanten checks diagnostics against the package, the remembered parent and the connected study folder/);
-  assert.match(gaps, /cannot observe every folder open in the AI client/);
-  assert.match(gaps, /Complete checks need an explicit, non-empty list of absolute visible folder paths/);
-  assert.match(gaps, /still accepts an empty list and checks only its known roots/);
-  assert.match(gaps, /cannot promise that diagnostics are outside an unreported client folder/);
+  assert.match(gaps, /fresh validation of the recorded allowed root and study folder/);
+  assert.match(gaps, /marker and reservation evidence/);
+  assert.match(gaps, /Bootstrap diagnostics before a workspace choice remain separate/);
+  assert.match(gaps, /checker accepts an empty root list but does not itself authorise local workspace logging/);
+  assert.match(gaps, /cannot observe every other folder open in an AI client/);
 });
 
 test('file guidance applies whenever the AI lacks exact bytes and the trial quotes both opening notices', async () => {

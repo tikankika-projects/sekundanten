@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { form, titled, actionForm, fixedReadForm, toolInputLabels, toolValueLabels } from './input-labels.js';
 import { partStatementInputFields, morePartsInput, emptyToolInput, initWorkspaceToolInput, upgradeWorkspaceToolInput, initContextToolInput, initCourseToolInput, materialAddToolInput, ownWorkListToolInput, ownWorkReadToolInput, ownWorkOperationToolInput, ownWorkCommitToolInput } from './tool-inputs.js';
-import { partStatementDescription, courseFolderDescription, stateFolderNotice, loggedToolUse } from './person-texts.js';
+import { partStatementDescription, courseFolderDescription, stateFolderNotice, loggedToolUse, boxReadingSummary } from './person-texts.js';
 import { workspaceFileInput, workspaceTreeInput } from './workspace-read.js';
 import { courseLocationFields } from './course-location.js';
 
@@ -29,6 +30,22 @@ export const readerIntroduction = {
     en: 'Course texts and method support; saving happens in the AI client.' },
 };
 
+/** The box has its own introduction; local storage and logging wording does not apply. */
+export const boxIntroduction = {
+  serviceName: { sv: 'Sekundanten', en: 'Sekundanten' },
+  description: { sv: 'Här läser du din studiemapp och Sekundantens metodtexter.',
+    en: "Here you read your study folder and Sekundanten's method texts." },
+  dataLocationText: {
+    sv: 'Din studiemapp ligger i lådan, på servern där tjänsten körs. Den här anslutningen ändrar inget av ditt innehåll. När du läser en metodtext skrivs en rad i mappens leveranslogg om vilken text som lämnades och när.',
+    en: "Your study folder is kept in the box, on the server where this service runs. This connection changes none of your content. When you read a method text, a line is written to the folder's delivery log saying which text was delivered and when.",
+  },
+  authenticationText: {
+    sv: 'Sekundanten har inte kontrollerat vem du är. Anslutningen ger dig ingen särskild roll i Sekundanten.',
+    en: 'Sekundanten has not verified who you are. This connection gives you no special role in Sekundanten.',
+  },
+  summary: boxReadingSummary,
+};
+
 export const readerLoggingNotice = {
   sv: 'I studiemappens _system/logs loggar Sekundanten vilka verktyg som används och när. Metodleveranser loggas i vald kurs om det går, annars i studiemappen. Vid lyckad läsning av en fil eller en namngiven mapp loggas sökvägen i arbetsytan. Loggarna innehåller aldrig text, argument eller svar. Undvik elevers namn i filnamn.',
   en: 'In the study folder’s _system/logs, Sekundanten logs which tools are used and when. Method deliveries go in the chosen course’s log if possible, otherwise the study folder’s. Successful reads of files or named folders record the workspace-relative path. Logs never hold text, arguments or replies. Avoid pupils’ names in file names.',
@@ -46,36 +63,6 @@ export const componentStateLabels = {
   present: { sv: 'Mappen finns', en: 'Folder present' },
 };
 
-const inputTitles: Record<string, string> = {
-  scope: 'Omfattning / Scope', under: 'Mapp / Folder', depth: 'Mappdjup / Folder depth',
-  cursor: 'Fortsättning / Continuation', limit: 'Antal poster / Entry limit', ref: 'Filreferens / File reference',
-  range: 'Del av filen / File range', offset: 'Start i byte / Byte offset', length: 'Antal byte / Byte length',
-  id: 'Metod / Method', releaseIdentity: 'Metodutgåva / Method release',
-  operationId: 'Sparningens id / Save operation ID', title: 'Rubrik / Title', text: 'Min text / My text',
-  course: 'Kursmapp / Course folder', folder: 'Mapp i kursen / Folder inside the course',
-  kind: 'Mapptyp / Folder kind',
-  name: 'Mappnamn / Folder name', stated: 'Uppgivet författarskap / Stated authorship', sources: 'Källor / Sources', moreParts: 'Efterföljande textdelar / Following text parts',
-};
-
-/** Draft-07 matches the native tool inventory. Titles carry both authored languages as plain strings. */
-function form(schema: z.ZodType) {
-  const declared = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' });
-  const titleProperties = (node: Record<string, unknown>) => {
-    for (const [key, property] of Object.entries(node.properties ?? {})) {
-      const title = inputTitles[key];
-      if (!title) throw new Error(`Missing input title: ${key}`);
-      const child = property as Record<string, unknown>;
-      child.title = title;
-      titleProperties(child);
-    }
-  };
-  titleProperties(declared);
-  return declared;
-}
-
-/** Schema metadata also belongs to the tool inventory, not only its actions. */
-function titled<T extends z.ZodType>(schema: T): T { return schema.meta(form(schema)); }
-
 export const methodInput = titled(z.strictObject({
   id: z.string().min(1).max(128).describe('A method or component identifier from this release, including foundation or entry. Component declarations return their declared method texts without declaration bodies.'),
   releaseIdentity: z.string().min(1).max(128),
@@ -86,7 +73,13 @@ export const methodInput = titled(z.strictObject({
 // Metadata describes the same admitted requests without moving validation into SDK dispatch.
 export const workspaceTreeToolInput = z.object({ scope: z.unknown().optional(), under: z.unknown().optional(),
   depth: z.unknown().optional(), limit: z.unknown().optional(), cursor: z.unknown().optional() }).passthrough().meta(form(workspaceTreeInput));
+const boxTreeLabels = { '/scopeRef': { sv: 'Omfattning', en: 'Scope' }, '/componentId': { sv: 'Del', en: 'Part' } };
+const boxTreeFields = workspaceTreeInput.extend({ scopeRef: z.string().optional(), componentId: z.string().optional() });
+const boxTreeInput = boxTreeFields.meta({ ...form(boxTreeFields, boxTreeLabels), $schema: 'https://json-schema.org/draft/2020-12/schema' });
+export const boxWorkspaceTreeToolInput = workspaceTreeToolInput.extend({ scopeRef: z.string().optional(), componentId: z.string().optional() })
+  .meta(form(boxTreeInput, boxTreeLabels));
 export const workspaceFileToolInput = z.object({ ref: z.unknown().optional(), range: z.unknown().optional() }).passthrough().meta(form(workspaceFileInput));
+const boxFileInput = workspaceFileInput.meta({ ...form(workspaceFileInput), $schema: 'https://json-schema.org/draft/2020-12/schema' });
 
 const saveDescription = {
   sv: 'Spara en text när du har valt att spara den. Välj kursen och en mapp i den för kursarbete; utan ett kursval sparas texten i Eget material. Om svaret saknas eller sparningen är osäker, behåll texten och be AI:n kontrollera filen innan du väljer att spara igen.',
@@ -99,7 +92,7 @@ export const ownWorkCreateInput = titled(z.strictObject({
   ...partStatementInputFields,
   moreParts: morePartsInput(z.string().max(262144).describe('Use LF line breaks; carriage returns are refused. A missing final LF newline is added.')).optional(),
   title: z.string().min(1).max(200), text: z.string().max(262144).describe('Use LF line breaks; carriage returns are refused. A missing final LF newline is added.'),
-}).describe(`${saveDescription.sv} ${partStatementDescription.sv} / ${saveDescription.en} ${partStatementDescription.en}`));
+}).describe(`${saveDescription.en} ${partStatementDescription.en}`));
 export const ownWorkCreateToolInput = z.object({ operationId: z.unknown().optional(),
   title: z.unknown().optional(), text: z.unknown().optional(), moreParts: z.unknown().optional(),
   stated: z.unknown().optional(), sources: z.unknown().optional() }).passthrough().meta(form(ownWorkCreateInput));
@@ -110,17 +103,17 @@ export const courseOverviewToolInput = z.object({ course: z.unknown().optional()
 export const courseFolderCreateInput = titled(z.strictObject({ ...courseLocationFields,
   course: z.string().min(1).max(4096), name: z.string().min(1).max(255), operationId: ownWorkCreateInput.shape.operationId,
   kind: z.string().max(64).optional().describe('An optional kind id from the course kinds. A folder without a kind works as before. A refusal for an unknown kind lists the kinds.'),
-}).describe(`${courseFolderDescription.sv} / ${courseFolderDescription.en}`));
+}).describe(courseFolderDescription.en));
 export const courseFolderCreateToolInput = z.object({ course: z.unknown().optional(), folder: z.unknown().optional(),
   name: z.unknown().optional(), operationId: z.unknown().optional(), kind: z.unknown().optional() }).passthrough().meta(form(courseFolderCreateInput));
 export const courseFolderCreateAction = {
   name: 'course_folder_create', kind: 'operation', label: { sv: 'Skapa en mapp i kursen', en: 'Create a folder in the course' },
-  tool: 'course_folder_create', inputSchema: form(courseFolderCreateInput), operationIdField: 'operationId', effectClass: 'change',
+  tool: 'course_folder_create', ...actionForm(courseFolderCreateInput), operationIdField: 'operationId', effectClass: 'change',
   description: courseFolderDescription,
 };
 export const ownWorkCreateAction = {
   name: 'own_work_create', kind: 'operation', label: { sv: 'Spara min text', en: 'Save my text' },
-  tool: 'own_work_create', inputSchema: form(ownWorkCreateInput),
+  tool: 'own_work_create', ...actionForm(ownWorkCreateInput), fieldValueLabels: toolValueLabels.own_work_create,
   description: { sv: saveDescription.sv + ' ' + partStatementDescription.sv, en: saveDescription.en + ' ' + partStatementDescription.en }, operationIdField: 'operationId', effectClass: 'change',
 };
 
@@ -128,7 +121,7 @@ export const operationLookupInput = titled(z.strictObject({ operationId: ownWork
 export const operationLookupToolInput = z.object({ operationId: z.unknown().optional() }).passthrough().meta(form(operationLookupInput));
 export const operationLookupAction = {
   name: 'lookup', kind: 'read', label: { sv: 'Kontrollera en sparning eller ändring', en: 'Check a save or edit' },
-  tool: 'operation_lookup_sek', inputSchema: form(operationLookupInput),
+  tool: 'operation_lookup_sek', ...actionForm(operationLookupInput),
 };
 export const boundOperationLookupAction = (operationId: string) => ({
   ...operationLookupAction, kind: 'lookup', operationId, args: { operationId },
@@ -136,38 +129,42 @@ export const boundOperationLookupAction = (operationId: string) => ({
 
 export const readActions = [
   { name: 'tree.list', kind: 'read', label: { sv: 'Visa mappar och filer', en: 'Show folders and files' },
-    tool: 'workspace_tree_sek', inputSchema: form(workspaceTreeInput), args: { scope: 'scope:workspace' } },
+    tool: 'workspace_tree_sek', ...actionForm(workspaceTreeInput), args: { scope: 'scope:workspace' } },
   { name: 'file.read', kind: 'read', label: { sv: 'Läs en fil', en: 'Read a file' },
-    tool: 'file_read_sek', aliases: ['workspace_file_sek'], inputSchema: form(workspaceFileInput) },
+    tool: 'file_read_sek', aliases: ['workspace_file_sek'], ...actionForm(workspaceFileInput) },
 ];
 
 export function methodReadAction(releaseIdentity: string) {
   return { name: 'method.read', kind: 'operation', label: { sv: 'Läs metodstöd och logga leveransen', en: 'Read method support and log the delivery' }, tool: 'method_read_sek',
-    inputSchema: form(methodInput),
+    ...actionForm(methodInput),
     args: { releaseIdentity } };
 }
 
-export function componentListingAction(ref: string) {
-  return folderOpenAction(ref);
+export function componentListingAction(ref: string, box = false, componentId?: string) {
+  return folderOpenAction(ref, box, componentId);
 }
 
-export function fileOpenAction(ref: string) {
-  return { ...readActions[1]!, args: { ref } };
+export function fileOpenAction(ref: string, box = false) {
+  const args = { ref };
+  return { ...readActions[1]!, ...(box ? fixedReadForm(boxFileInput, args) : {}), args };
 }
 
-export function folderOpenAction(ref: string) {
-  return { ...readActions[0]!, label: { sv: 'Öppna mapp', en: 'Open folder' },
-    args: { scope: 'scope:workspace', under: ref } };
+export function treeReadAction(args: Record<string, unknown>, box = false) {
+  return { ...readActions[0]!, ...(box ? fixedReadForm(boxTreeInput, args, boxTreeLabels) : {}), args };
 }
 
-export function listingContinuationAction(input: unknown, cursor: string) {
-  return { ...readActions[0]!, name: 'tree.continue', label: { sv: 'Visa fler', en: 'Show more' },
-    args: { ...workspaceTreeInput.parse(input), cursor } };
+export function folderOpenAction(ref: string, box = false, componentId?: string) {
+  return { ...treeReadAction({ scope: 'scope:workspace', under: ref,
+    ...(box && componentId ? { scopeRef: 'scope:workspace', componentId } : {}) }, box), label: { sv: 'Öppna mapp', en: 'Open folder' } };
+}
+
+export function listingContinuationAction(input: unknown, cursor: string, box = false) {
+  return { ...treeReadAction({ ...(box ? boxTreeInput : workspaceTreeInput).parse(input), cursor }, box), name: 'tree.continue', label: { sv: 'Visa fler', en: 'Show more' } };
 }
 
 export function contextMethodAction(label: { sv: string; en: string }, args: Record<string, unknown>, releaseIdentity: string) {
   return { name: 'support_prepare', kind: 'operation' as const, label, tool: 'support_prepare',
-    inputSchema: form(methodInput), args: { ...args, releaseIdentity } };
+    ...actionForm(methodInput), args: { ...args, releaseIdentity } };
 }
 
 /** Each declaration serialises the same schema object registered by the native tool. */
@@ -185,13 +182,18 @@ const operationInputs = {
 };
 function operation(name: string, label: { sv: string; en: string }, tool: keyof typeof operationInputs,
   kind: 'read' | 'operation', bindings: { args?: Record<string, unknown>; aliases?: string[] } = {}) {
-  return { name, kind, label, tool, inputSchema: z.toJSONSchema(operationInputs[tool], { target: 'draft-7', io: 'input' }), ...bindings };
+  return { name, kind, label, tool, ...actionForm(operationInputs[tool], toolInputLabels[tool]),
+    ...(toolValueLabels[tool] ? { fieldValueLabels: toolValueLabels[tool] } : {}), ...bindings };
 }
 
 export const materialAddOperations = [operation('material.add', { sv: 'Lägg till material', en: 'Add material' }, 'material_add_sek', 'operation')];
 export const methodScopeOperations = [operation('method.read', { sv: 'Läs', en: 'Read' }, 'method_read_sek', 'operation')];
 
 /** The same scope declaration accompanies init and describe, limited to tools this service offers. */
+export function workspaceOperations(production: boolean, box?: false, lookup?: boolean, personActions?: boolean,
+  setup?: { context: boolean; course: boolean }, readOnly?: boolean): ReturnType<typeof operation>[];
+export function workspaceOperations(production: boolean, box: boolean, lookup?: boolean, personActions?: boolean,
+  setup?: { context: boolean; course: boolean }, readOnly?: boolean): (ReturnType<typeof operation> | { name: string; tool: string; aliases: string[] })[];
 export function workspaceOperations(production: boolean, box = false, lookup = production && !box, personActions = true,
   setup = { context: true, course: true }, readOnly = false) {
   return [
@@ -199,12 +201,12 @@ export function workspaceOperations(production: boolean, box = false, lookup = p
       operation('init_workspace_sek', { sv: 'Välj eller anslut en mapp', en: 'Choose or connect a folder' }, 'init_workspace_sek', 'operation', { args: {} }),
       operation('upgrade_workspace_sek', { sv: 'Lägg till Osorterat', en: 'Add Unsorted' }, 'upgrade_workspace_sek', 'operation', { args: {} }),
     ] : []),
-    operation('tree.list', { sv: 'Visa mappar och filer', en: 'Show folders and files' }, 'workspace_tree_sek', 'read'),
-    operation('file.read', { sv: 'Läs en fil', en: 'Read a file' }, 'file_read_sek', 'read', { aliases: ['workspace_file_sek'] }),
-    ...(!box ? [
-      operation('support_discover', { sv: 'Börja med Sekundanten', en: 'Start with Sekundanten' }, 'support_discover', 'operation', { args: {} }),
-      operation('support_prepare', { sv: 'Hämta metodstöd', en: 'Get method support' }, 'support_prepare', 'operation'),
-    ] : []),
+    box ? treeReadAction({ scope: 'scope:workspace' }, true)
+      : operation('tree.list', { sv: 'Visa mappar och filer', en: 'Show folders and files' }, 'workspace_tree_sek', 'read'),
+    box ? { name: 'file.read', tool: 'file_read_sek', aliases: ['workspace_file_sek'] }
+      : operation('file.read', { sv: 'Läs en fil', en: 'Read a file' }, 'file_read_sek', 'read', { aliases: ['workspace_file_sek'] }),
+    operation('support_discover', { sv: 'Börja med Sekundanten', en: 'Start with Sekundanten' }, 'support_discover', 'operation', { args: {} }),
+    operation('support_prepare', { sv: 'Hämta metodstöd', en: 'Get method support' }, 'support_prepare', 'operation'),
     ...(production ? [
       ...(lookup ? [operation('lookup', { sv: 'Kontrollera en sparning eller ändring', en: 'Check a save or edit' }, 'operation_lookup_sek', 'read')] : []),
       operation('sekundanten_start', { sv: 'Vad kan jag göra?', en: 'What can I do?' }, 'sekundanten_start', 'read', { args: {} }),

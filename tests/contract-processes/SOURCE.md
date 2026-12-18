@@ -2,7 +2,7 @@
 
 Copied byte for byte from `contracts/nova-ps-extension/kit/` in practice-support at commit `849d88719360e9f1a279b6199e01431d8d8c0648`.
 
-Kit 0.0.86; declaration predicates through amendment 0.0.47. The 35-module static relative-import closure from `processes.mjs` and `declarations.mjs` is copied, together with the unchanged 0.0.18 and 0.0.19 declaration schemas and fabricated fixtures used by this repository's `checkSchemaArtefact` cases. Later schema artefacts are not copied; the newer predicates do not establish support for those amendments. The upstream tests are not copied. `consumer-routes.test.mjs` applies the declaration predicates to real reply snapshots; absent and unknown hints are explicitly fabricated consumer cases. All viewing evidence remains model-only and certifies no renderer. The separately installed MCP SDK is a runtime dependency.
+Kit 0.0.86; declaration predicates through amendment 0.0.47. The 35-module static relative-import closure from `processes.mjs` and `declarations.mjs` is copied, together with the unchanged 0.0.18 and 0.0.19 declaration schemas and fabricated fixtures used by this repository's `checkSchemaArtefact` cases. Except for the separately pinned 0.0.42 and 0.0.45 artefacts below, later schema artefacts are not copied; the newer predicates do not establish support for those amendments. The upstream tests are not copied. `consumer-routes.test.mjs` applies the declaration predicates to real reply snapshots; absent and unknown hints are explicitly fabricated consumer cases. All viewing evidence remains model-only and certifies no renderer. The separately installed MCP SDK is a runtime dependency.
 
 | File | SHA-256 |
 | --- | --- |
@@ -45,3 +45,21 @@ Kit 0.0.86; declaration predicates through amendment 0.0.47. The 35-module stati
 | `v007.mjs` | `141002ceba9c8ae811167302e1135e04cde186efc31d3bce1805d17c0c97a192` |
 | `v008.mjs` | `78334c250fc2876796c5ba3ab70a9ae4f29b15b3cbc0727c926c2a4e4d74c8f3` |
 | `v011.mjs` | `ff8a7023d67c08fbb900db083e41ab5fe36b1ca2614fb49eeb8e1b79f2c2b3f1` |
+
+## Amendment 0.0.42 artefacts
+
+The schema and fabricated fixtures below are copied byte for byte from the same upstream kit directory at commit `a1febbb9b647cd5eb02c76f5c09866902e84eb3b`. The earlier artefacts and executable kit modules remain unchanged.
+
+| File | SHA-256 |
+| --- | --- |
+| `declaration-v0.0.42.schema.json` | `32cc9bd4f19beace4f61a36a5695feb9c5f68898b643a099137eaab8c6d07202` |
+| `test/fixtures/declaration-v0.0.42/cases.json` | `faaa1d782d2e00d7c673bcd584d6a24d44eea4bf5089144d8886019e8ea492f4` |
+
+## Amendment 0.0.45 artefacts
+
+The schema and fabricated fixtures below are copied byte for byte from the upstream kit at commit `50a2ba77a071efcc93564f8bbbbf79535ebd1114`. Existing executable kit modules and earlier artefacts remain unchanged. The schema covers structure; real reply tests separately exercise binding and retired property controls. These checks certify no client renderer.
+
+| File | SHA-256 |
+| --- | --- |
+| `declaration-v0.0.45.schema.json` | `c61d0921af8095d319fa1d6dedde2e078f8feaf29452b3562e74a54da91a1d33` |
+| `test/fixtures/declaration-v0.0.45/cases.json` | `8b97404cdb9fe4f5d6b2e44153315f23fda214ff226d0f41b069acea768e83f2` |

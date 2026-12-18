@@ -8,6 +8,7 @@ import { join, dirname, basename, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { canonical, openRegular, sameIdentity, verifyRegular, withinPath, pathAncestors, verifyComponent } from './platform.js';
 import { loggedTools } from './workspace-logs.js';
+import { notesRefusalTexts } from './notes-texts.js';
 import { initOutcomes } from './diagnostics.js';
 import { refusalTexts, workspaceReadTexts } from './person-texts.js';
 import { usageLines } from './usage-export.js';
@@ -18,13 +19,15 @@ export const usageExportFile = 'usage-export.jsonl';
 export const usageExportSchema = z.strictObject({ status: z.enum(['exported', 'empty', 'truncated', 'failed']),
   file: z.literal(usageExportFile), entries: z.number().int().nonnegative() });
 export type UsageExport = z.infer<typeof usageExportSchema>;
-export const documentWritingTools = ['own_work_create', 'own_work_commit', 'material_add_sek', 'init_context_sek', 'init_course', 'init_workspace_sek'] as const;
+export const documentWritingTools = ['own_work_create', 'own_work_commit', 'material_add_sek', 'init_context_sek', 'init_course', 'init_workspace_sek',
+  'memo_add_sek', 'ai_request_done_sek', 'ai_request_drop_sek'] as const;
 export const documentKinds = ['own-work', 'material', 'template', 'method', 'riktning-kontext', 'manifest', 'unknown'] as const;
 export const clients = ['claude-desktop', 'nova', 'unknown'] as const;
 // Exact MCP name evidenced by tests/consumer-routes.test.mjs; labels are never consulted.
 export const usageClient = (name: string) => name === 'NOVA' ? 'nova' as const : 'unknown' as const;
 export const codes = new Set(['USAGE_REMOVAL_UNCONFIRMED', 'USAGE_LOG_STOPPED', 'USAGE_UNAVAILABLE', 'USAGE_CHOICE_EXPIRED', 'OK', 'INTERNAL_ERROR', 'INVALID_INPUT', 'unknown_tool', 'UNKNOWN', ...initOutcomes,
-  ...Object.keys(refusalTexts), ...Object.keys(workspaceReadTexts)]);
+  ...Object.keys(refusalTexts), ...Object.keys(workspaceReadTexts), ...Object.keys(notesRefusalTexts),
+  'SAVED', 'MEMO_PARTIAL', 'OPERATION_CONFLICT', 'JOURNAL_CAPACITY', 'WORKSPACE_BINDING_CHANGED', 'REVISION_UNAVAILABLE']);
 const base = { at: z.iso.datetime({ precision: 3 }), kind: z.string(), session: z.uuid(), route: z.enum(['client', 'shell']),
   client: z.enum(clients), serviceVersion: z.string().regex(/^\d+\.\d+\.\d+$/) };
 export const usageRowSchema = z.discriminatedUnion('kind', [

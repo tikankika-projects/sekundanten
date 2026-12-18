@@ -111,11 +111,11 @@ export function registerOwnWorkTools(server: McpServer, identity: ServerIdentity
     const body = markdownBody(document.content!);
     const { body: _nativeBody, ...raw } = document;
     return { document: carryResolvedRead(document, { ...raw, ...(body === undefined ? {} : { body }) }),
-      format: 'markdown', personView: markdownView(body === undefined ? '/document/content' : '/document/body') };
+      format: 'markdown', personView: markdownView('/document/content', body === undefined ? undefined : '/document/body') };
   }, undefined, route === 'shell', false, false, request));
   if (!folder) server.registerTool('own_work_result_read', { description: 'Read the separate immutable synthetic domain result; no save-back is available.', inputSchema: ownWorkReadToolInput, annotations: reads }, ({ target }) => execute(store => store.result(target, actor)));
   if (folder && !readOnly) server.registerTool('own_work_create', {
-    description: operationDescription + ' Save one text of their own in an existing course and relative folder, or in Eget material when course and folder are omitted. Saves only when the person has decided to save it, one item per call; never on your own initiative. Give a title and the text with a new operationId; inspect an unknown outcome with the same operationId. Read it back with own_work_read and the same course and folder. ' + statementDescription,
+    description: operationDescription + ' Save one text of their own in an existing course and relative folder, or in Eget material when course and folder are omitted. Never replaces an existing file. Saves only when the person has decided to save it, one item per call; never on your own initiative. Give a title and the text with a new operationId; inspect an unknown outcome with the same operationId. Read it back with own_work_read and the same course and folder. ' + statementDescription,
     inputSchema: ownWorkCreateToolInput, annotations: writes,
   }, request => {
     const parsed = ownWorkCreateInput.safeParse(request);

@@ -13,8 +13,40 @@ import { usageRowSchema } from '../dist/usage-log.js';
 import { usageLocalDisclosure } from '../dist/person-texts.js';
 import { familyTexts } from '../dist/vendor/usage-log/src/usage-log.js';
 import { testTime } from './time.mjs';
+import { NotesStore } from '../dist/notes-store.js';
 
 const { start: usageStartNotice, reminder } = familyTexts('Sekundanten');
+
+test('local notes calls retain their names and minute rounding, with one unknown-kind edit per publication', async t => {
+  const f = await configured(t);
+  const proposal = await f.call('init_workspace_sek', { location: f.study });
+  const setup = await f.call('init_workspace_sek', { location: f.study, confirm: proposal.confirmation.token });
+  const workspaceRef = setup.workspace.ref;
+  const before = (await f.rows()).length;
+  const store = new NotesStore({ root: f.study, workspaceRef, language: 'en',
+    caller: { route: 'shell', client: 'fabricated-shell' }, verifyWorkspace: async () => {} });
+  const request = await store.add({ workspaceRef, operationId: randomUUID(), text: 'Fabricated request words', target: { kind: 'workspace', workspaceRef } });
+  const memo = { workspaceRef, operationId: randomUUID(), text: 'Fabricated private memo words' };
+  const disposition = { workspaceRef, operationId: randomUUID(), ref: (await f.call('next_step_sek')).content[0].ref, expectedRevision: request.revision };
+  assert.equal((await f.call('memo_add_sek', memo)).effect, 'confirmed');
+  assert.equal((await f.call('memo_add_sek', memo)).effect, 'confirmed');
+  assert.equal((await f.call('ai_request_done_sek', disposition)).effect, 'confirmed');
+  assert.equal((await f.call('ai_request_done_sek', disposition)).effect, 'confirmed');
+  await f.call('ai_requests_read_sek', { scopeRef: 'scope:workspace', componentId: 'ai-requests' });
+  await f.call('memos_read_sek', { scopeRef: 'scope:workspace', componentId: 'memos' });
+  await f.client.close();
+  const values = (await f.rows()).slice(before);
+  for (const name of ['memo_add_sek', 'ai_request_done_sek', 'next_step_sek', 'ai_requests_read_sek', 'memos_read_sek'])
+    assert.ok(values.some(row => row.kind === 'call' && row.tool === name), name);
+  const writes = values.filter(row => row.kind === 'call' && ['memo_add_sek', 'ai_request_done_sek'].includes(row.tool));
+  assert.equal(writes.length, 4);
+  assert.ok(writes.every(row => row.at.endsWith(':00.000Z') && row.code === 'SAVED'));
+  assert.deepEqual(values.filter(row => row.kind === 'edit' && row.documentKind === 'unknown').map(row => row.act), ['added', 'changed']);
+  for (const secret of [memo.text, memo.operationId, request.path, disposition.operationId, f.study]) assert.ok(!JSON.stringify(values).includes(secret));
+  const calls = (await readFile(join(f.study, '_system/logs/calls.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  for (const name of ['memo_add_sek', 'ai_request_done_sek', 'next_step_sek', 'ai_requests_read_sek', 'memos_read_sek'])
+    assert.ok(calls.some(row => row.tool === name), name);
+});
 
 async function usageRows(parent) {
   const result = [];

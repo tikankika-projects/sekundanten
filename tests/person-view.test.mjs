@@ -3,7 +3,20 @@ import { personViewEvidence } from './contract-processes/amendment019.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { OwnDocument, hashBytes } from '../dist/own-work-document.js';
-import { markdownBody } from '../dist/person-view.js';
+import { markdownBody, personViewSchema } from '../dist/person-view.js';
+
+test('document view schema admits source/body pointers, plain text and binary properties without mixed forms', () => {
+  for (const document of [
+    { field: '/content', bodyField: '/body', format: 'markdown', view: 'rendered' },
+    { field: '/content', format: 'text', view: 'source' },
+    { propertiesField: '/properties' },
+  ]) assert.equal(personViewSchema.safeParse({ textFields: [], initialView: 'document', document }).success, true);
+  for (const document of [
+    { field: '/content', format: 'image/png', view: 'rendered' },
+    { field: '/content', propertiesField: '/properties' },
+    { propertiesField: '/properties', bodyField: '/content' },
+  ]) assert.equal(personViewSchema.safeParse({ textFields: [], initialView: 'document', document }).success, false);
+});
 
 const id = '00000000-0000-0000-0000-000000000001';
 test('usage disclosures explain retention, sending and the choice after a failed log write', () => {

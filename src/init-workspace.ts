@@ -5,7 +5,9 @@ import { publishGuardedFile } from './publication.js';
 import { confirmedRegisterWrite } from './register-observation.js';
 import { actionDeclarationSchema } from './tool-inputs.js';
 import { loadCourseLayout } from './course-layout.js';
-import { needsConfirmation, driveUnsupported, stateDirectoryAppData, stateDirectorySettingsInvalid, setupDeclinedTexts, incompleteWorkspaceSetup, workspaceResumeQuestion, personLanguage } from './person-texts.js';
+import { coursePath } from './course-location.js';
+import { OwnWorkError } from './own-work-document.js';
+import { needsConfirmation, driveUnsupported, stateDirectoryAppData, stateDirectorySettingsInvalid, setupDeclinedTexts, incompleteWorkspaceSetup, workspaceResumeQuestion, personLanguage, refusalTexts } from './person-texts.js';
 import { constants } from 'node:fs';
 import { readBounded } from './catalogue.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -21,9 +23,12 @@ import { fail, failTexts } from "./errors.js";
 import { workspaceContractVersion, workspaceExtension } from "./workspace-contract.js";
 import { inspectStudyFolder } from './older-study-folder.js';
 import { olderStudyFolder, olderStudyFolderProposal } from './person-texts.js';
+import { addPracticeCourse, practiceCourseSchema } from './practice-course.js';
+import { missingRecordedFolder, missingRecordedFolderAt, studyFolderLocationInvalid, repointQuestion, repointConfirmed } from './notes-texts.js';
 
 /** The init basis's common minimal reply, with the running SEK extension. */
 export const initReplySchema = z.object({
+  practiceCourse: practiceCourseSchema.optional(),
   metadataWarning: z.literal('METHOD_MANIFEST_UNAVAILABLE').optional(),
   personTexts: z.object({ sv: z.string(), en: z.string() }).optional(),
   loggingNotice: z.object({ sv: z.string(), en: z.string() }).optional(),
@@ -196,7 +201,8 @@ export async function initConfig(packageRoot: string, allowedRoot: string | unde
   });
   const common = basisPlatform().COMMON_PERSON_TEXTS;
   return { service: declaration.service, version, extension: workspaceExtension, language: "sv", personLanguage: null as string | null,
-    personTexts: { codes: { ...common.codes, NEEDS_CONFIRMATION: needsConfirmation, DECLINED: setupDeclinedTexts.workspace } as Record<string, { sv: string; en: string }>,
+    personTexts: { codes: { ...common.codes, NEEDS_CONFIRMATION: needsConfirmation, DECLINED: setupDeclinedTexts.workspace,
+      LOCATION_INVALID: studyFolderLocationInvalid } as Record<string, { sv: string; en: string }>,
       contextCodes: { ...common.contextCodes, DECLINED: setupDeclinedTexts.context } as Record<string, { sv: string; en: string }>, initDetails: common.initDetails,
       questions: { ...common.questions, resume: workspaceResumeQuestion } },
     questionText: { sv: 'Skapa de dokument som saknas i Min riktning?', en: 'Create the missing documents in My direction?' },
@@ -214,6 +220,34 @@ export class WorkspaceInit {
   private readonly upgradeTokens = new Map<string, string>();
   private readonly inspectionConfig: InitConfig;
   private readonly writerConfig: InitConfig;
+  private get hasBoxRoot(): boolean { return this.config.mode === 'box' && this.config.boxRoot !== undefined; }
+  /** Classification comes from the package's installation declaration, never file contents. */
+  isMethodTemplate(path: string): boolean {
+    return this.config.layout.files.some(file => file.path === path &&
+      relative(this.packageRoot, file.source).split(sep)[0] === 'methodology');
+  }
+  /** Read-only installation evidence, also available when box course creation is absent. */
+  async isInstalledMethod(binding: { path: string; ref: string }, path: string): Promise<boolean> {
+    if (this.isMethodTemplate(path)) return true;
+    const segments = path.split('/'), folder = segments.slice(0, 2).join('/'), local = segments.slice(2).join('/');
+    if (!coursePath(folder)) return false;
+    const layout = await loadCourseLayout(this.packageRoot);
+    if (!layout.copies.some(copy => this.isMethodTemplate(copy.template) &&
+      (copy.path === local || copy.path.replace(/^method\//, 'metod/') === local))) return false;
+    try {
+      const b = this.basis, guards = [await b.directory(binding.path), await b.directory(join(binding.path, folder))];
+      const record = z.object({ format: z.literal('sek-course-1'), workspace: z.string() })
+        .parse(await b.readRecord(join(binding.path, folder, layout.record)));
+      await b.still(guards);
+      if (record.workspace !== binding.ref) throw new OwnWorkError('TARGET_UNAVAILABLE');
+      return true;
+    } catch (error) {
+      if (unsupportedDrive(error)) throw error;
+      // This declared course-method location cannot be treated as an ordinary
+      // file merely because its installation record is missing or unreadable.
+      throw new OwnWorkError('TARGET_UNAVAILABLE');
+    }
+  }
   /** The explicit host choice also binds the basis's confirmation tokens. */
   setPersonLanguage(language: string | null) {
     this.config.personLanguage = language;
@@ -229,10 +263,12 @@ export class WorkspaceInit {
   static async configure(packageRoot: string, allowedRoot: string | undefined, version: string, options: InitOptions = {}) {
     const basis = await import(pathToFileURL(join(packageRoot, "vendor/init-basis/basis.mjs")).href) as Basis;
     const config = await initConfig(packageRoot, allowedRoot, version, options);
-    await validateStateDirectory(config.stateDir, process.platform, basis.readPointer);
+    const instance = new WorkspaceInit(basis, config, options.askHost, packageRoot);
+    if (!instance.hasBoxRoot)
+      await validateStateDirectory(config.stateDir, process.platform, basis.readPointer);
     try { basis.validateConfig(config); }
     catch { fail("LAYOUT_INVALID", "The workspace layout or host configuration is invalid."); }
-    return new WorkspaceInit(basis, config, options.askHost, packageRoot);
+    return instance;
   }
 
   /** Calls within one instance run one at a time; the basis reservation separates processes. */
@@ -242,10 +278,50 @@ export class WorkspaceInit {
     let effect: "none" | "unknown" = "none";
     const reply = this.pending.then(async () => {
       await validateStateDirectory(this.config.stateDir, process.platform, this.basis.readPointer);
+      const missing = await this.missingRecordedWorkspace();
+      // Exclude Unicode equivalents and macOS case aliases of the missing path.
+      const missingPathKey = (path: string) => {
+        const normal = path.normalize('NFC');
+        return process.platform === 'darwin' ? normal.toLowerCase() : normal;
+      };
+      const missingPath = this.missingChoice && missingPathKey(this.missingChoice.missing);
+      if (missing && (request.location !== undefined || request.root !== undefined)) {
+        const selected = await this.diskLocation(request.location ?? request.root!);
+        const exists = await lstat(selected).then(() => true, error => {
+          if (error.code === 'ENOENT') return false;
+          throw error;
+        });
+        // Only completed workspaces use pointer-only recovery. Empty folders and
+        // eligible interrupted installations need the ordinary installer's checks.
+        const completed = request.root === undefined && exists ? await this.describe(selected) : undefined;
+        // New setup must never recreate the missing target or any absent ancestor.
+        if (withinPath(missingPath!, missingPathKey(selected)) || completed?.ok && !completed.legacy && completed.workspace) {
+          const result = await this.repoint(request, askHost);
+          this.repointReplies.add(result);
+          return result;
+        }
+      }
       const allowedRoot = await this.allowedRoot();
       if (allowedRoot === undefined) delete this.writerConfig.allowedRoot;
       else this.writerConfig.allowedRoot = allowedRoot;
       let location = request.location === undefined ? undefined : await this.diskLocation(request.location);
+      if (missing && location === undefined && request.root === undefined && allowedRoot !== undefined) {
+        const name = this.config.rootName;
+        for (let number = 1; number <= 100; number++) {
+          const candidate = join(allowedRoot, number === 1 ? name : `${name} ${number}`);
+          if (withinPath(missingPath!, missingPathKey(candidate))) continue;
+          const exists = await lstat(candidate).then(() => true, error => {
+            if (error.code === 'ENOENT') return false;
+            throw error;
+          });
+          if (!exists) { location = candidate; break; }
+        }
+        if (location === undefined) {
+          const result = await this.repoint(request, askHost);
+          this.repointReplies.add(result);
+          return result;
+        }
+      }
       const olderRefusal = (): InitReply => ({ ok: false, service: this.config.service, version: this.config.version,
         extension: workspaceExtension, contractVersion: workspaceContractVersion, mode: this.config.mode,
         workspace: { ref: null }, created: [], alreadyInitialised: false, legacy: false, scopes: [],
@@ -274,6 +350,10 @@ export class WorkspaceInit {
       }
       const result = await withHostConfirmationFallback(host => this.basis.initWorkspace(this.writerConfig,
         location === undefined ? request : { ...request, location }, host ? { askHost: host } : undefined), askHost, request.confirm);
+      if (result.ok && result.pointer === 'written') {
+        this.missingChoice = undefined;
+        this.repointTokens.clear();
+      }
       for (const file of this.config.layout.files)
         if (result.created?.includes(file.path)) publishedUsageEdit('added', 'template');
       if (request.confirm === false && (result.ok || ['DECLINED', 'NEEDS_CONFIRMATION', 'ROOT_REQUIRED', 'LOCATION_REQUIRED'].includes(result.code ?? ''))) {
@@ -292,12 +372,24 @@ export class WorkspaceInit {
       if (metadata === 'written') result.created.push('_system/ps-manifest.json');
       const missingParts = result.ok && !result.legacy && result.workspace.path
         ? (await this.inspectLayout(result.workspace.path)).filter(part => part.status === "missing").map(({ kind, path }) => ({ kind, path })) : [];
+      const practiceCourse = await addPracticeCourse(this.packageRoot, this.writerConfig, result);
+      const notice = practiceCourse?.personTexts;
+      const setupTexts = notice ? {
+        sv: [result.personTexts?.sv, notice.sv].filter(Boolean).join(' '),
+        en: [result.personTexts?.en, notice.en].filter(Boolean).join(' '),
+      } : undefined;
       const confirmationTexts = proposedFromOlder ? olderStudyFolderProposal(result.personTexts ?? needsConfirmation) : result.personTexts ?? needsConfirmation;
       const partialTexts = result.confirmation?.token ? workspaceResumeQuestion : incompleteWorkspaceSetup;
       return { ...result, extension: workspaceExtension,
+        ...(practiceCourse ? { practiceCourse } : {}),
+        ...(setupTexts ? { personTexts: setupTexts, message: setupTexts[personLanguage(this.config.personLanguage)] } : {}),
         ...(metadata === 'unavailable' ? { metadataWarning: 'METHOD_MANIFEST_UNAVAILABLE' as const } : {}),
         ...(result.code === 'PARTIAL' ? { personTexts: partialTexts,
           message: partialTexts[personLanguage(this.config.personLanguage)] } : {}),
+        // The basis selects a single message; attach our pair only when its
+        // generic code text was selected, preserving specific platform details.
+        ...(result.code === 'LOCATION_INVALID' && result.message === studyFolderLocationInvalid[personLanguage(result.language)]
+          ? { personTexts: studyFolderLocationInvalid } : {}),
         ...(result.code === 'NEEDS_CONFIRMATION' && location !== undefined && result.proposal === undefined
           ? { proposal: { path: location } } : {}),
         ...(result.code === 'DECLINED' ? { personTexts: setupDeclinedTexts.workspace } : {}),
@@ -489,11 +581,12 @@ export class WorkspaceInit {
     }));
   }
 
-  /** Interim box mode follows a local pointer for inspection and never invokes a writer. */
+  /** Box inspection never invokes a writer; an explicit box root needs no pointer. */
   private async boxRefusal(): Promise<InitReply> {
-    const pointer = await this.readPointer();
-    const judgement = pointer.ok ? await this.describe(pointer.location) : undefined;
-    if (!pointer.ok && pointer.code === "DRIVE_UNSUPPORTED") return this.driveRefusal();
+    const pointer = this.config.boxRoot === undefined ? await this.readPointer() : undefined;
+    const location = this.config.boxRoot ?? (pointer?.ok ? pointer.location : undefined);
+    const judgement = location === undefined ? undefined : await this.describe(location);
+    if (pointer && !pointer.ok && pointer.code === "DRIVE_UNSUPPORTED") return this.driveRefusal();
     if (judgement?.code === "DRIVE_UNSUPPORTED") return this.driveRefusal();
     return { ok: false, service: this.config.service, version: this.config.version, extension: this.config.extension,
       contractVersion: workspaceContractVersion, mode: "box", workspace: { ref: judgement?.workspace ?? null },
@@ -504,13 +597,14 @@ export class WorkspaceInit {
 
   /** Reads the launch preset or the basis's bounded, no-follow remembered-root file; never writes. */
   async allowedRoot(): Promise<string | undefined> {
+    if (this.hasBoxRoot) return undefined;
     await supportedLocation(this.config.stateDir);
     if (this.config.allowedRoot !== undefined) { if (process.platform === 'win32') nativePath(this.config.allowedRoot); return this.config.allowedRoot; }
     return this.rememberedRoot();
   }
 
   /** Credential boundaries include the saved choice even when this launch presets another root. */
-  async rememberedRoot(): Promise<string | undefined> {
+  async rememberedRoot(allowMissing = false): Promise<string | undefined> {
     await supportedLocation(this.config.stateDir);
     try {
       await this.basis.directory(this.config.stateDir);
@@ -528,12 +622,200 @@ export class WorkspaceInit {
       } finally { await input.close(); }
       if (root && process.platform === 'win32') nativePath(root);
       if (!root || !isAbsolute(root) || resolve(root) !== root || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(root)) return undefined;
+      if (allowMissing) {
+        const entry = await lstat(root).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
+        if (!entry) return root;
+        supportedIdentity(entry);
+      }
       await this.basis.directory(root);
       return await realpath(root);
     } catch (error) { if (unsupportedDrive(error)) throw error; return undefined; }
   }
 
   private recordedChoice = false;
+  private missingChoice: { root: string; path: string; bytes: Buffer; missing: string } | undefined;
+  private readonly repointTokens = new Map<string, string>();
+  private readonly repointReplies = new WeakSet<object>();
+  isRepointReply(reply: object): boolean { return this.repointReplies.has(reply); }
+
+  /** Logging controls may use private storage, but must not recreate a missing choice's ancestor. */
+  async missingWorkspaceAncestor(): Promise<string | undefined> {
+    return await this.missingRecordedWorkspace() ? this.missingChoice?.missing : undefined;
+  }
+
+  /** A local client may show the retained target; shell replies keep paths private. */
+  missingWorkspaceTexts(includeLocation = false): { sv: string; en: string } {
+    if (!includeLocation || !this.missingChoice) return missingRecordedFolder;
+    const location = join(this.missingChoice.root, ...this.missingChoice.bytes.toString('utf8').split('/'));
+    return { sv: missingRecordedFolderAt.sv.replace('{location}', () => location),
+      en: missingRecordedFolderAt.en.replace('{location}', () => location) };
+  }
+
+  /** C44 §2 per the PS ruling of 2026-12-09: observation is the service's
+   * recorded choice, validated afresh; a proposed location supplies none. */
+  async observedWorkspaceRoots(expected?: { path: string; ref: string }): Promise<string[] | undefined> {
+    if (this.config.mode !== 'local' || await this.missingRecordedWorkspace(false)) return undefined;
+    const pointer = await this.readPointer();
+    if (!pointer.ok || !isAbsolute(pointer.allowedRoot) || !isAbsolute(pointer.location)) return undefined;
+    // A background call keeps the destination captured while its operation was
+    // admitted, even if a later confirmed choice changes the current pointer.
+    const location = expected?.path ?? pointer.location;
+    if (!withinPath(pointer.allowedRoot, location) || location === pointer.allowedRoot) return undefined;
+    const guards = [await this.basis.directory(pointer.allowedRoot), await this.basis.directory(location)];
+    // Logging needs the marker/reservation pair, not a scan of installed content
+    // or the optional method manifest. This inspection never repairs either.
+    const b = this.basis;
+    try {
+      const record = b.validRecord(await b.readRecord(join(location, this.config.marker)), this.inspectionConfig, true);
+      const reservation = b.validRecord(await b.readRecord(join(location, '.init-workspace-reservation.json')), this.inspectionConfig, false);
+      if (record.mode !== 'local' || reservation.mode !== record.mode || reservation.workspace !== record.workspace ||
+          expected && expected.ref !== record.workspace) return undefined;
+    } catch { return undefined; }
+    await this.basis.still(guards);
+    const current = await this.readPointer();
+    if (!current.ok || current.allowedRoot !== pointer.allowedRoot || current.location !== pointer.location) return undefined;
+    return [pointer.allowedRoot, location];
+  }
+
+  /** A missing folder is a retained choice, not permission to create or repair one.
+   * Inspect the folder itself: a missing marker in an existing folder keeps the old refusal. */
+  async missingRecordedWorkspace(remember = true): Promise<boolean> {
+    if (this.config.mode !== 'local') return false;
+    if (this.missingChoice) {
+      const current = await readBounded(this.missingChoice.path).catch(() => undefined);
+      const pointer = await this.readPointer();
+      if (pointer.ok && (pointer.allowedRoot !== this.missingChoice.root || current && !current.equals(this.missingChoice.bytes))) this.missingChoice = undefined;
+      else return true;
+    }
+    // Inspect the retained pointer bytes and folder names directly. A full pointer
+    // read here would bypass the binding refresh's shared read, including during maintenance.
+    // The remembered root is admission context, so setup retains its identity
+    // refusal. The old target below is only a missing-folder observation: a
+    // supplied replacement location still receives the installer's own checks.
+    const root = this.config.allowedRoot ?? await this.rememberedRoot(true).catch(error => {
+      if (remember && unsupportedDrive(error)) throw error;
+      return undefined;
+    });
+    if (!root) return false;
+    try {
+      await this.basis.directory(this.config.stateDir);
+      const canonicalRoot = await realpath(root).catch(error => { if (error.code === 'ENOENT') return root; throw error; });
+      const path = join(this.config.stateDir, createHash('sha256').update(canonicalRoot).digest('hex'));
+      const stat = supportedIdentity(await lstat(path));
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 4096) return false;
+      const bytes = await readBounded(path);
+      if (bytes.length > 4096) return false;
+      const line = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (!line || line.startsWith('/') || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(line) ||
+          !line.split('/').every(part => !!part && part !== '..' && !part.startsWith('.') && !part.includes('\\') && !part.includes(':'))) return false;
+      let location = root;
+      for (const part of [undefined, ...line.split('/')]) {
+        if (part !== undefined) {
+          const key = (name: string) => process.platform === 'win32' ? name.normalize('NFC').toLowerCase() : name.normalize('NFC');
+          const matches = (await readdir(location)).filter(name => key(name) === key(part));
+          if (matches.length > 1) return false;
+          location = join(location, matches[0] ?? part);
+        }
+        const entry = await lstat(location).catch(error => {
+          if (['ENOENT', 'ENOTDIR'].includes(error.code)) return undefined;
+          throw error;
+        });
+        if (!entry) {
+          // The remembered root may itself sit below a moved ancestor. Protect
+          // the first absent component, rather than only the root's last name.
+          let missing = location;
+          if (location === root) {
+            while (dirname(missing) !== missing) {
+              const parent = dirname(missing);
+              const ancestor = await lstat(parent).catch(error => {
+                if (error.code === 'ENOENT') return undefined;
+                throw error;
+              });
+              if (ancestor) {
+                supportedIdentity(ancestor);
+                await this.basis.directory(parent);
+                break;
+              }
+              missing = parent;
+            }
+          }
+          // Background logging must observe absence without changing the next
+          // request's recovery state during a rename or replacement.
+          if (remember) {
+            this.recordedChoice = true;
+            this.missingChoice = { root, path, bytes, missing };
+          }
+          return true;
+        }
+        supportedIdentity(entry);
+        if (!entry.isDirectory() || entry.isSymbolicLink()) return false;
+        await this.basis.directory(location);
+      }
+    } catch { /* The regular handler validates its own target and owns other refusals. */ }
+    return false;
+  }
+
+  /** Recovery deliberately never calls the installer, even after the yes. */
+  private async repoint(request: InitRequest, askHost?: AskHost): Promise<InitReply> {
+    const choice = this.missingChoice!;
+    const language = personLanguage(this.config.personLanguage);
+    const reply = (code: string, personTexts = code === 'NOT_INITIALISED' ? this.missingWorkspaceTexts(true)
+      : code === 'LOCATION_INVALID' ? studyFolderLocationInvalid : refusalTexts[code] ?? needsConfirmation): InitReply => ({ ok: false,
+      service: this.config.service, version: this.config.version, extension: workspaceExtension,
+      contractVersion: workspaceContractVersion, mode: 'local', workspace: { ref: null },
+      alreadyInitialised: false, legacy: false, scopes: [], created: [], code, effect: 'none',
+      personTexts, message: personTexts[language] });
+    if (!request.location || request.root !== undefined) return reply('NOT_INITIALISED');
+    const location = await this.diskLocation(request.location);
+    if (!isAbsolute(location) || resolve(location) !== location || !withinPath(choice.root, location) || location === choice.root)
+      return reply('LOCATION_INVALID');
+    const described = await this.describe(location);
+    if (!described.ok || described.legacy || !described.workspace) return reply(described.code ?? 'NOT_INITIALISED');
+    const b = this.basis, guards = [await b.directory(choice.root), await b.directory(this.config.stateDir), await b.directory(location)];
+    const markerPath = join(location, this.config.marker), reservationPath = join(location, '.init-workspace-reservation.json');
+    const marker = await b.regular(markerPath), reservation = await b.regular(reservationPath);
+    const key = JSON.stringify([location, guards.map(g => [g.path, String(g.dev), String(g.ino)]),
+      marker.toString('base64'), reservation.toString('base64'), choice.bytes.toString('base64'), this.config.personLanguage]);
+    if (request.confirm === false) return reply('DECLINED', setupDeclinedTexts.workspace);
+    if (request.confirm === true) return reply('CONFIRMATION_TOKEN_REQUIRED');
+    let confirmedBy: 'token' | 'host' | undefined;
+    if (typeof request.confirm === 'string') {
+      const expected = this.repointTokens.get(request.confirm); this.repointTokens.delete(request.confirm);
+      if (expected !== key) return reply('CONFIRMATION_INVALID');
+      confirmedBy = 'token';
+    }
+    const personTexts = { sv: repointQuestion.sv.replace('{location}', location), en: repointQuestion.en.replace('{location}', location) };
+    if (!confirmedBy && askHost) {
+      const answer = await askHost({ path: location, purpose: 'remember', selectedText: personTexts[language] }).catch(() => 'cancel');
+      if (answer === 'accept') confirmedBy = 'host';
+    }
+    if (!confirmedBy) {
+      const token = randomBytes(16).toString('base64url');
+      if (this.repointTokens.size >= 64) this.repointTokens.delete(this.repointTokens.keys().next().value!);
+      this.repointTokens.set(token, key);
+      return { ...reply('NEEDS_CONFIRMATION', personTexts), proposal: { path: location }, confirmation: { token } };
+    }
+    const verify = async () => {
+      await b.still(guards);
+      if (!(await b.regular(markerPath)).equals(marker) || !(await b.regular(reservationPath)).equals(reservation) ||
+          !(await b.regular(choice.path)).equals(published ? Buffer.from(line) : choice.bytes)) throw new Error('Recovery binding changed');
+    };
+    const line = relative(choice.root, location).split(sep).join('/').normalize('NFC');
+    if (Buffer.byteLength(line) > 4096) return reply('LOCATION_INVALID');
+    let published = false;
+    try {
+      await publishGuardedFile(choice.path, Buffer.from(line), { replace: true, verify,
+        renamed: () => { published = true; }, synchronise: () => b.syncDirectory(this.config.stateDir) });
+    } catch (error) {
+      if (unsupportedDrive(error)) return this.driveRefusal(published ? 'unknown' : 'none');
+      return { ...reply('UNKNOWN'), effect: published ? 'unknown' : 'none' };
+    }
+    this.missingChoice = undefined;
+    this.repointTokens.clear();
+    return { ...reply(''), ok: true, code: undefined, effect: undefined, alreadyInitialised: true,
+      workspace: { ref: described.workspace, path: location }, scopes: described.scopes, pointer: 'written', confirmedBy,
+      personTexts: repointConfirmed, message: repointConfirmed[language] } satisfies InitReply;
+  }
   /** A prior pointer remains evidence of choice even when its selected folder is gone. */
   async hasRecordedWorkspaceChoice(): Promise<boolean> {
     if (this.recordedChoice) return true;
@@ -558,6 +840,7 @@ export class WorkspaceInit {
 
   /** Re-read on every call so a workspace selected by another process becomes available. */
   async readPointer(): Promise<PointerReply> {
+    if (this.hasBoxRoot) return { ok: false, code: 'POINTER_MISSING' };
     let allowedRoot;
     try { allowedRoot = await this.allowedRoot(); }
     catch (error) { if (unsupportedDrive(error)) return { ok: false, code: "DRIVE_UNSUPPORTED", message: driveUnsupported.sv }; throw error; }
@@ -598,13 +881,13 @@ export class WorkspaceInit {
   /** Box inspection recognises the selected local marker without changing its recorded mode. */
   async describe(location?: string): Promise<DescribeReply> {
     let allowedRoot;
-    try { allowedRoot = await this.allowedRoot(); }
+    try { allowedRoot = this.hasBoxRoot ? undefined : await this.allowedRoot(); }
     catch (error) {
       if (!unsupportedDrive(error)) throw error;
       return { ok: false, workspace: null, legacy: false, scopes: [], components: [], code: "DRIVE_UNSUPPORTED", message: driveUnsupported.sv, effect: "none" };
     }
     const config = allowedRoot === undefined ? this.inspectionConfig : { ...this.inspectionConfig, allowedRoot };
-    const reply = await this.basis.describeWorkspace(this.config.mode === "box" && location !== undefined ? { ...config, boxRoot: location } : config,
+    const reply = await this.basis.describeWorkspace(this.config.mode === "box" && location !== undefined && this.config.boxRoot === undefined ? { ...config, boxRoot: location } : config,
       this.config.mode === "box" || location === undefined ? {} : { location });
     return { ...reply, ...(reply.code === "DRIVE_UNSUPPORTED" ? { message: driveUnsupported.sv, language: 'sv' } : {}), ...(this.config.mode === "box" ? { mode: "box" as const } : {}) };
   }

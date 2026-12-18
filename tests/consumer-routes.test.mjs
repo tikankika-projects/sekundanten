@@ -1,36 +1,65 @@
 import { testTime } from './time.mjs';
+import { assertLabelledActions } from './field-labels.mjs';
 import { pathToFileURL } from 'node:url';
-import { protectCredential } from '../tools/fixture-credential.mjs';
 import assert from 'node:assert/strict';
-import { execFile, spawn, spawnSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { chmod, cp, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { chmod, link, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { promisify } from 'node:util';
 import Ajv from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { initConfig, WorkspaceInit } from '../dist/init-workspace.js';
+import { initConfig } from '../dist/init-workspace.js';
 import { initWorkspace } from '../vendor/init-basis/basis.mjs';
 import { publicationName } from '../dist/publication-temporary.js';
 import { workspaceReadRef } from '../dist/workspace-read.js';
 import { runDeclarationChecks } from './contract-processes/declarations.mjs';
 import { validDeclaredAction, declaredActionEvidence } from './contract-processes/declared-actions.mjs';
 import { checkSchemaArtefact, readSchemaArtefact } from './contract-processes/declaration-schema.mjs';
-import { rows as readRows, cleanupAfterTest, methodReply, methodTools, checkoutDiagnostics, chosenRootFixture, fixture, snapshotWithoutCallLog, temporaryDirectory } from './helpers.mjs';
+import { rows as readRows, methodReply, methodTools, snapshotWithoutCallLog } from './helpers.mjs';
+import { setupTools, call, provision, connect, refusedLaunch } from './consumer-route-fixture.mjs';
 
-const sessionRefusal = 'Shellanslutningens behörighetsfil är inte längre giltig. Inget gjordes.\nThe shell route’s credential file is no longer valid. Nothing was done.';
+for (const route of ['client', 'shell']) test(`real stdio box shape is opt-in and keeps the legacy inventory: ${route}`, async t => {
+  const f = await provision(t);
+  const { client: original } = await connect(t, f, ['--mode', 'box', '--route', route]);
+  const { client: legacy } = await connect(t, f, ['--mode', 'box', '--route', route, '--box-shape', 'legacy']);
+  const { client: elements } = await connect(t, f, ['--mode', 'box', '--route', route, '--box-shape', 'elements']);
+  const inventory = (await original.listTools()).tools;
+  assert.deepEqual((await legacy.listTools()).tools, inventory);
+  const selected = (await elements.listTools()).tools;
+  assert.deepEqual(selected.filter(tool => !['box_element_read_sek', 'describe_workspace_sek'].includes(tool.name)),
+    inventory.filter(tool => tool.name !== 'describe_workspace_sek'));
+  assert.deepEqual(Object.keys(selected.find(tool => tool.name === 'describe_workspace_sek').inputSchema.properties), ['cursor']);
+  assert.deepEqual(inventory.find(tool => tool.name === 'describe_workspace_sek').inputSchema.properties, {});
+  const before = await snapshotWithoutCallLog(f.location);
+  for (const [client, amendment] of [[original, '0.0.45'], [legacy, '0.0.45'], [elements, '0.0.49']]) {
+    const description = await call(client, 'describe_workspace_sek');
+    assert.equal(description.declareAmendment, amendment);
+    const inbox = description.components.find(component => component.id === 'inbox');
+    if (client === elements) {
+      assert.equal(description.navigation.order, null);
+      const read = inbox.operations[0], reply = await call(client, read.tool, read.args);
+      assert.equal(reply.ok, true);
+      assert.equal(reply.scopeRef, read.args.scopeRef);
+      assert.equal(reply.componentId, read.args.componentId);
+    }
+  }
+  assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
+});
 
-const setupTools = ['init_workspace_sek', 'upgrade_workspace_sek', 'init_context_sek', 'init_course'];
-const call = async (client, name, args = {}) => (await client.callTool({ name, arguments: args })).structuredContent;
+test('real stdio refuses box shape outside box mode and unknown profile values before MCP', async t => {
+  const f = await provision(t, false);
+  for (const extra of [
+    ['--box-shape', 'legacy'], ['--box-shape', 'elements'],
+    ['--read-only', 'true', '--box-shape', 'elements'],
+    ['--experiment', 'reviewing-and-reworking-text', '--box-shape', 'elements'],
+    ['--mode', 'box', '--box-shape', ''], ['--mode', 'box', '--box-shape', 'unknown'],
+  ]) assert.match(await refusedLaunch(t, f, extra), /^INCOMPATIBLE_OPTIONS/);
+});
 
 // Reply snapshots come from the real stdio connection. The kit remains a
 // consumer model: these checks exercise no renderer or resource loader.
 async function declarationEvidence(t, description, document, partial, empty) {
-  const artefact = await readSchemaArtefact('0.0.19');
+  const artefact = await readSchemaArtefact('0.0.45');
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   const validate = ajv.compile(artefact.schema);
   validate(description);
@@ -44,7 +73,8 @@ async function declarationEvidence(t, description, document, partial, empty) {
   for (const reply of [description, document, partial, empty]) assert.equal(hint(reply.personView), true);
   const generic = { firstSentence: null, view: 'generic', document: undefined };
   const rendered = document.personView.initialView === 'document'
-    ? { firstSentence: null, view: 'document', document: { source: document.body, format: 'markdown', view: 'rendered' } } : generic;
+    ? { firstSentence: null, view: 'document', document: { source: document.content, format: 'markdown', view: 'rendered' } } : generic;
+  const ranged = { firstSentence: partial.rangeNotice.sv, view: 'document', document: { source: partial.content, format: 'text', view: 'source' } };
   const absent = structuredClone(description); delete absent.personView;
   const unknown = { ...description, personView: { unknown: true } };
   const inputs = new Map([
@@ -53,13 +83,13 @@ async function declarationEvidence(t, description, document, partial, empty) {
     ['view-absent', [absent, generic]],
     ['view-unknown', [unknown, generic]],
     ['view-unsafe', [document, rendered]],
-    ['view-partial', [partial, generic]],
+    ['view-partial', [partial, ranged]],
     ['view-absent-empty', [empty, generic]],
     ['view-attach-without-feed', [description, { ...generic, firstSentence: description.description.sv }]],
   ]);
   const report = await runDeclarationChecks({
     amendment018Service: { async open(channel) { return { calls: [], async close() {}, async read() {
-      return channel === 'schema-artefact' ? { version: '0.0.19', ...artefact } : {};
+      return channel === 'schema-artefact' ? { version: '0.0.45', ...artefact } : {};
     } }; } },
     amendment018: { async observe(i) { return { schema: i.schema, fixtures: i.fixtures }; } },
     amendment019Service: { async open(channel) { return { calls: [], async close() {}, async read() {
@@ -79,48 +109,93 @@ async function declarationEvidence(t, description, document, partial, empty) {
 }
 
 test('pinned declaration schema artefacts pass their supplied positive and negative fixtures', async t => {
-  for (const version of ['0.0.18', '0.0.19']) {
+  for (const version of ['0.0.18', '0.0.19', '0.0.42', '0.0.45']) {
     const verdict = await checkSchemaArtefact(version);
     assert.equal(verdict.status, 'pass', JSON.stringify(verdict));
     t.diagnostic(`${version}: ${JSON.stringify(verdict)}`);
   }
 });
-// A trailing LF is stripped; a trailing CR plus the test's appended LF becomes CRLF.
-// Either can leave only 31 credential bytes rather than the intended 32.
-function credentialBytes() {
-  let bytes;
-  do { bytes = randomBytes(32); } while (bytes.at(-1) === 10 || bytes.at(-1) === 13);
-  return bytes;
-}
-async function provision(t, bound = true, parentFixture) {
-  const f = await fixture(undefined, { production: true }); cleanupAfterTest(t, () => rm(f.root, { recursive: true, force: true }));
-  const parent = parentFixture ?? await temporaryDirectory(t, 'sek-route-'), allowed = join(parent, 'visible'), state = join(parent, 'state');
-  await mkdir(allowed);
-  const credential = join(parent, 'credential');
-  await writeFile(credential, credentialBytes(), { mode: 0o600 });
-  await protectCredential(credential);
-  const init = await WorkspaceInit.configure(process.cwd(), allowed, 'fixture', { stateDir: state });
-  const location = join(allowed, 'study');
-  let workspaceRef;
-  if (bound) {
-    const proposal = await init.run({ location });
-    const made = await init.run({ location, confirm: proposal.confirmation.token });
-    assert.equal(made.ok, true); workspaceRef = made.workspace.ref;
-  }
-  const args = [resolve('dist/index.js'), '--bundle', f.path, '--workspace-parent', allowed,
-    '--log-dir', await checkoutDiagnostics(t, 'routes')];
-  const env = { ...process.env, SEKUNDANTEN_STATE_DIR: state, SEKUNDANTEN_SHELL_CREDENTIAL_FILE: credential };
-  return { args, env, credential, parent, allowed, state, location, workspaceRef };
-}
-async function connect(t, f, extra = [], capabilities = {}, name = 'shell') {
-  const client = new Client({ name, version: '1' }, { capabilities });
-  let questions = 0;
-  if (capabilities.elicitation) client.setRequestHandler(ElicitRequestSchema, async () => { questions++; return { action: 'decline' }; });
-  const transport = new StdioClientTransport({ command: process.execPath, args: [...f.args, '--client-label', 'fabricated-reader', ...extra], env: f.env, cwd: process.cwd(), stderr: 'pipe' });
-  cleanupAfterTest(t, () => client.close(), 'close');
-  await client.connect(transport);
-  return { client, questions: () => questions };
-}
+// Captured at 12e91c5 before the box presentation change. Hash the exact JSON
+// bytes of the local action declarations, excluding unrelated reply metadata.
+for (const route of ['client', 'shell', 'reader']) for (const bound of [false, true])
+  test(`local browsing declarations retain their original bytes: ${route}/${bound}`, async t => {
+    const f = await provision(t, bound), { client } = await connect(t, f,
+      ['--route', route === 'reader' ? 'shell' : route, ...(route === 'reader' ? ['--read-only', 'true'] : [])]);
+    const reply = await call(client, route === 'client' ? 'init_workspace_sek' : 'describe_workspace_sek',
+      route === 'client' ? { location: f.location } : {});
+    const bytes = JSON.stringify({ actions: reply.actions,
+      scopes: reply.scopes?.map(({ ref, actions, operations }) => ({ ref, actions, operations })),
+      components: reply.components?.map(({ id, actions, operations, links }) => ({ id, actions, operations, links })) });
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const original = {
+      'client/false': 'eb4f971b2fca4bbda6602328cd00d6d6dcdf905bdda794336efb9bdf850e439b',
+      'client/true': 'a4fed8c2f35d33a0022c16a03c898851f8957243f45574c19ae279cbd42667e7',
+      'shell/false': '9b2ff663c19dc34214aca47263451b2db2a4f9e37ded128973adc5e94aebda08',
+      'shell/true': '8ec6f3bbbb6e7e704a27b05e1f71c0ce2098b870cec189d1366b13b15222a22e',
+      'reader/false': 'd5e6c58f20683cd93b2157bed915d573c11c5a6f3dcc6f8d44d79fd54bb5be00',
+      'reader/true': 'e3810ca17f817d3778bf5375bb605b75123a000b5705ba9b605ccbb44010f8f4',
+    };
+    assert.equal(digest, original[`${route}/${bound}`]);
+    const tree = await call(client, 'workspace_tree_sek');
+    for (const entry of tree.entries ?? []) assert.equal(Object.hasOwn(entry, 'label'), false);
+  });
+
+for (const route of ['client', 'shell']) for (const bound of [false, true])
+  test(`box browsing starts with folders and issued references: ${route}/${bound}`, async t => {
+    const f = await provision(t, bound), { client } = await connect(t, f, ['--route', route, '--mode', 'box']);
+    const description = await call(client, 'describe_workspace_sek');
+    const tools = (await client.listTools()).tools;
+    const root = description.actions.find(action => action.name === 'tree.list');
+    assert.deepEqual(root.args, { scope: 'scope:workspace' });
+    assert.equal(description.actions.some(action => action.name === 'file.read'), false);
+    const mapping = description.scopes.find(scope => scope.ref === 'scope:workspace').operations.find(operation => operation.name === 'file.read');
+    assert.deepEqual(mapping, { name: 'file.read', tool: 'file_read_sek', aliases: ['workspace_file_sek'] });
+    const artefact = await readSchemaArtefact('0.0.45');
+    const ajv = new Ajv2020({ strict: false, allErrors: true });
+    ajv.compile(artefact.schema);
+    assert.equal(ajv.getSchema(artefact.schema.$id + '#/$defs/mappedOperation')(mapping), true);
+    for (const component of description.components.filter(component => component.folder)) {
+      const opens = (component.actions ?? []).filter(action => action.tool === 'workspace_tree_sek');
+      assert.equal(opens.length, bound ? 1 : 0, component.id);
+      if (bound) {
+        assert.deepEqual(opens[0].args, { scope: 'scope:workspace', under: component.links.find(link => link.rel === 'folder').ref,
+          scopeRef: 'scope:workspace', componentId: component.id });
+        assert.equal(validDeclaredAction(opens[0], tools, description.language), true);
+        assert.equal((await call(client, opens[0].tool, opens[0].args)).ok, true);
+      }
+    }
+    if (!bound) return;
+    await mkdir(join(f.location, 'Osorterat', 'Constructed folder'));
+    await writeFile(join(f.location, 'Osorterat', 'Constructed.txt'), 'Fabricated browsing content.');
+    const listing = await call(client, root.tool, root.args);
+    for (const entry of listing.entries) assert.equal(entry.label, entry.name);
+    const inbox = listing.entries.find(entry => entry.name === 'Osorterat');
+    let page = await call(client, inbox.actions[0].tool, { ...inbox.actions[0].args, limit: 1 });
+    const entries = [];
+    while (true) {
+      for (const entry of page.entries) {
+        assert.equal(entry.label, entry.name);
+        assert.deepEqual(entry.actions[0].args, entry.kind === 'file' ? { ref: entry.ref } : { scope: 'scope:workspace', under: entry.ref });
+        entries.push(entry);
+      }
+      if (!page.nextCursor) break;
+      assert.equal(page.actions[0].args.cursor, page.nextCursor);
+      assert.equal(page.actions[0].args.limit, 1);
+      page = await call(client, page.actions[0].tool, page.actions[0].args);
+    }
+    assert.deepEqual(page.actions, []);
+    assert.deepEqual(entries.map(entry => entry.name), ['Constructed folder', 'Constructed.txt']);
+    const file = entries.find(entry => entry.name === 'Constructed.txt');
+    const read = await call(client, file.actions[0].tool, file.actions[0].args);
+    assert.equal(read.content, 'Fabricated browsing content.');
+    if (route === 'shell') assert.deepEqual(read.personView.document.handOff, { action: 'ai-request.add', textInput: 'text' });
+    assert.equal((await call(client, mapping.tool, {})).code, 'INVALID_INPUT');
+    await rm(join(f.location, 'portfolio'), { recursive: true });
+    const changed = await call(client, 'describe_workspace_sek');
+    const missing = changed.components.find(component => component.folder === 'portfolio');
+    assert.equal(missing.state, 'missing');
+    assert.equal(missing.actions.some(action => action.tool === 'workspace_tree_sek'), false);
+  });
 
 for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) for (const bound of [false, true]) {
   test(`all declared actions pass the shared predicate: ${route}/${mode}, bound ${bound}`, async t => {
@@ -129,7 +204,7 @@ for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) fo
       mode === 'local' && route === 'client' ? { location: f.location } : {});
     const tools = (await client.listTools()).tools;
     const owners = [description, ...description.scopes, ...(description.components ?? [])];
-    const actions = owners.flatMap(owner => [...(owner.actions ?? []), ...(owner.operations ?? [])]);
+    const actions = owners.flatMap(owner => [...(owner.actions ?? []), ...(owner.operations ?? []).filter(operation => Object.hasOwn(operation, 'kind'))]);
     if (route === 'client' && mode === 'local' && !bound) {
       assert.equal(actions.length, 0);
       assert.equal(tools.some(tool => tool.name === 'describe_workspace_sek'), false);
@@ -145,13 +220,185 @@ for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) fo
   });
 }
 
+for (const explicit of [false, true]) for (const older of [false, true])
+  test(`box save-record age hint preserves its launch policy: explicit ${explicit}, older ${older}`, async t => {
+    const f = await provision(t);
+    const directory = join(f.location, '_system/own-work/material');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, randomUUID() + '.json'), JSON.stringify({ format: older ? 1 : 2 }));
+    const observed = join(f.parent, 'read-options.json'), preload = join(f.parent, 'read-options.mjs');
+    await writeFile(preload, `
+      import { Workspace } from ${JSON.stringify(pathToFileURL(resolve('dist/workspace.js')).href)};
+      import { writeFile } from 'node:fs/promises';
+      const configure = Workspace.configure;
+      Workspace.configure = async function (...args) {
+        await writeFile(${JSON.stringify(observed)}, JSON.stringify(args[3]));
+        return configure.apply(this, args);
+      };
+    `);
+    f.args.unshift('--import', pathToFileURL(preload).href);
+    const { client } = await connect(t, f, ['--mode', 'box', ...(explicit ? ['--box-workspace', f.location] : [])]);
+    const reply = await call(client, 'describe_workspace_sek');
+    assert.equal(reply.personView.firstSentence, '/description');
+    assert.equal(Object.hasOwn(reply.personTexts, 'olderStudyFolder'), older);
+    assert.equal(reply.readOnly, false);
+    assert.equal(JSON.parse(await readFile(observed, 'utf8')).readOnly, explicit);
+  });
+
+// Windows admits a complete publication pair to pointer reads; explicit box reads reject its extra link.
+for (const explicit of [false, true])
+  test(`box save-record inspection observes a publication pair: explicit ${explicit}`, { skip: process.platform !== 'win32' }, async t => {
+    const f = await provision(t), directory = join(f.location, '_system/own-work/material');
+    await mkdir(directory, { recursive: true });
+    const name = randomUUID() + '.json', path = join(directory, name);
+    await writeFile(path, JSON.stringify({ format: 1 }));
+    await link(path, join(directory, publicationName(name, randomUUID())));
+    const { client } = await connect(t, f, ['--mode', 'box', ...(explicit ? ['--box-workspace', f.location] : [])]);
+    const reply = await call(client, 'describe_workspace_sek');
+    assert.equal(reply.personView.firstSentence, '/description');
+    assert.equal(Object.hasOwn(reply.personTexts, 'olderStudyFolder'), !explicit);
+    assert.equal(reply.readOnly, false);
+  });
+
+for (const route of ['client', 'shell'])
+  test(`explicit and pointer box launches read their selected folders on ${route}`, async t => {
+    const f = await provision(t), box = join(f.parent, 'box');
+    await mkdir(box);
+    const config = await initConfig(process.cwd(), undefined, 'fixture', { mode: 'box', boxRoot: box, stateDir: f.state });
+    const made = await initWorkspace(config);
+    assert.equal(made.ok, true);
+    assert.notEqual(made.workspace.ref, f.workspaceRef);
+    const relative = 'Osorterat/fabricated.txt';
+    await writeFile(join(box, relative), 'Fabricated explicit box content.');
+    await writeFile(join(f.location, relative), 'Fabricated pointer box content.');
+    const before = await Promise.all([box, f.location].map(snapshotWithoutCallLog));
+    for (const explicit of [false, true]) {
+      const { client } = await connect(t, f, ['--route', route, '--mode', 'box', ...(explicit ? ['--box-workspace', box] : [])]);
+      const description = await call(client, 'describe_workspace_sek');
+      assert.equal(description.workspace, explicit ? made.workspace.ref : f.workspaceRef);
+      assert.equal(description.readOnly, false);
+      const file = await call(client, 'file_read_sek', { ref: workspaceReadRef(relative) });
+      assert.equal(file.content, explicit ? 'Fabricated explicit box content.' : 'Fabricated pointer box content.');
+      await client.close();
+    }
+    assert.deepEqual(await Promise.all([box, f.location].map(snapshotWithoutCallLog)), before);
+  });
+
 for(const route of ['client','shell'])test(`box instructions name only tools it offers: ${route}`,async t=>{
   const f=await provision(t),{client}=await connect(t,f,['--route',route,'--mode','box']);
   const instructions=client.getInstructions(),tools=(await client.listTools()).tools.map(tool=>tool.name);
-  assert.doesNotMatch(instructions,/support_discover|support_prepare|method_read_sek|sekundanten_start|init_workspace_sek|init_context_sek|init_course|own_work_|material_add_sek/);
-  for(const name of ['describe_workspace_sek','workspace_tree_sek','file_read_sek']){assert.ok(tools.includes(name));assert.ok(instructions.includes(name));}
-  assert.match(instructions,/read-only/);assert.match(instructions,/administrator/);
+  assert.doesNotMatch(instructions,/sekundanten_start|init_workspace_sek|init_context_sek|init_course|own_work_|material_add_sek/);
+  for(const name of ['describe_workspace_sek','workspace_tree_sek','file_read_sek',...methodTools]){assert.ok(tools.includes(name));assert.ok(instructions.includes(name));}
+  assert.match(instructions,/delivery log/);assert.match(instructions,/administrator/);
 });
+
+for (const route of ['client', 'shell']) for (const explicit of [false, true])
+  test(`box methods deliver and log only in the bound folder: ${route}, explicit ${explicit}`, async t => {
+    const f = await provision(t), { client } = await connect(t, f,
+      ['--mode', 'box', '--route', route, ...(explicit ? ['--box-workspace', f.location] : [])]);
+    const description = await call(client, 'describe_workspace_sek');
+    const theory = description.components.find(component => component.kind === 'methods');
+    assert.equal(theory.label, 'Teori');
+    assert.ok(theory.items.some(item => item.id === 'entry'));
+    assert.equal(theory.operations[0].tool, 'method_read_sek');
+    const workspaceTools = description.scopes.find(scope => scope.ref === 'scope:workspace').operations.map(action => action.tool);
+    for (const tool of ['support_discover', 'support_prepare']) assert.ok(workspaceTools.includes(tool), tool);
+    assert.deepEqual(description.scopes.find(scope => scope.ref === 'scope:methods').operations.map(action => action.tool).sort(),
+      ['method_read_sek']);
+    for (const tool of (await client.listTools()).tools.filter(tool => methodTools.includes(tool.name))) {
+      assert.equal(tool.annotations.readOnlyHint, false, tool.name);
+      assert.equal(tool.annotations.destructiveHint, false, tool.name);
+    }
+    await mkdir(join(f.location, '_system/logs'), { recursive: true });
+    await writeFile(join(f.location, '_system/logs/retained.txt'), 'Fabricated retained log neighbour.');
+    const before = await snapshotWithoutCallLog(f.location);
+    for (const tool of methodTools) {
+      const reply = methodReply(await client.callTool({ name: tool,
+        arguments: tool === 'support_discover' ? {} : { id: 'entry', releaseIdentity: theory.releaseIdentity } }));
+      assert.equal(reply.ok, true, tool);
+      assert.equal(reply.folderLog, 'recorded', tool);
+      const rows = await readRows(join(f.location, '_system/logs/delivery.jsonl'));
+      assert.equal(rows.filter(row => row.requestId === reply.requestId).length, 1, tool);
+      assert.deepEqual(rows.at(-1).texts, reply.texts.map(({ id, version, sha256 }) => ({ id, version, sha256 })));
+    }
+    const after = await snapshotWithoutCallLog(f.location);
+    assert.deepEqual(after.filter(([path]) => path !== '_system/logs/delivery.jsonl'), before, 'Only the method delivery log changes');
+    assert.equal((await readRows(join(f.location, '_system/logs/delivery.jsonl'))).length, 3);
+  });
+
+for (const route of ['client', 'shell']) test(`box methods log a selected course without changing learner files: ${route}`, async t => {
+  const f = await provision(t), local = await connect(t, f);
+  const request = { workspaceRef: f.workspaceRef, name: 'Fabricated box course', operationId: randomUUID() };
+  const proposal = await call(local.client, 'init_course', request);
+  const made = await call(local.client, 'init_course', { ...request, confirm: proposal.confirmation.token });
+  assert.equal(made.ok, true);
+  const course = made.course.folder;
+  await local.client.close();
+  const { client } = await connect(t, f, ['--mode', 'box', '--route', route]);
+  const theory = (await call(client, 'describe_workspace_sek')).components.find(component => component.kind === 'methods');
+  await mkdir(join(f.location, '_system/logs'), { recursive: true });
+  await writeFile(join(f.location, '_system/logs/retained.txt'), 'Fabricated retained log neighbour.');
+  const before = await snapshotWithoutCallLog(f.location);
+  for (const tool of methodTools) {
+    const reply = methodReply(await client.callTool({ name: tool,
+      arguments: tool === 'support_discover' ? {} : { id: 'entry', releaseIdentity: theory.releaseIdentity, course } }));
+    assert.equal(reply.ok, true, tool);
+    if (tool !== 'support_discover') assert.deepEqual(reply.deliveryCourse, { course, tied: true });
+    assert.equal(reply.folderLog, 'recorded');
+  }
+  const after = await snapshotWithoutCallLog(f.location);
+  assert.deepEqual(after.filter(([path]) => !['_system/logs/delivery.jsonl', `${course}/_system/logs/delivery.jsonl`].includes(path)), before);
+  assert.equal((await readRows(join(f.location, course, '_system/logs/delivery.jsonl'))).length, 2);
+  assert.equal((await readRows(join(f.location, '_system/logs/delivery.jsonl'))).length, 1);
+});
+
+for (const route of ['client', 'shell']) test(`unbound box methods refuse without creating a study folder: ${route}`, async t => {
+  const f = await provision(t, false), { client } = await connect(t, f, ['--mode', 'box', '--route', route]);
+  const theory = (await call(client, 'describe_workspace_sek')).components.find(component => component.kind === 'methods');
+  for (const tool of methodTools) {
+    const reply = methodReply(await client.callTool({ name: tool,
+      arguments: tool === 'support_discover' ? {} : { id: 'entry', releaseIdentity: theory.releaseIdentity } }));
+    assert.equal(reply.ok, false);
+    assert.equal(reply.code, 'NOT_INITIALISED');
+    assert.equal(reply.effect, 'none');
+    assert.equal(Object.hasOwn(reply, 'texts'), false);
+    assert.equal(Object.hasOwn(reply, 'folderLog'), false);
+    assert.match(reply.instructions, /administrator/);
+  }
+  assert.deepEqual(await readdir(f.allowed), []);
+});
+
+test('box method delivery reports log-directory permission refusal', { skip: process.platform === 'win32' }, async t => {
+  const f = await provision(t), { client } = await connect(t, f, ['--mode', 'box', '--route', 'shell']);
+  const theory = (await call(client, 'describe_workspace_sek')).components.find(component => component.kind === 'methods');
+  const logs = join(f.location, '_system/logs');
+  await mkdir(logs, { recursive: true });
+  const before = await snapshotWithoutCallLog(f.location);
+  await chmod(logs, 0o500);
+  try {
+    const reply = methodReply(await client.callTool({ name: 'method_read_sek',
+      arguments: { id: 'entry', releaseIdentity: theory.releaseIdentity } }));
+    assert.equal(reply.ok, true);
+    assert.ok(reply.texts.length > 0);
+    assert.equal(reply.folderLog, 'unavailable');
+    assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
+  } finally { await chmod(logs, 0o700); }
+});
+
+for (const mode of ['local', 'box']) for (const tool of methodTools)
+  test(`${mode} ${tool} reports an unavailable delivery log and preserves the method`, async t => {
+    const f = await provision(t), { client } = await connect(t, f, ['--mode', mode, '--route', 'shell']);
+    const theory = (await call(client, 'describe_workspace_sek')).components.find(component => component.kind === 'methods');
+    // A directory at the log filename refuses writes on every supported platform.
+    await mkdir(join(f.location, '_system/logs/delivery.jsonl'), { recursive: true });
+    const before = await snapshotWithoutCallLog(f.location);
+    const reply = methodReply(await client.callTool({ name: tool,
+      arguments: tool === 'support_discover' ? {} : { id: 'entry', releaseIdentity: theory.releaseIdentity } }));
+    assert.equal(reply.ok, true);
+    assert.ok(reply.texts.length > 0);
+    assert.equal(reply.folderLog, 'unavailable');
+    assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
+  });
 
 test('lookup label describes checking a save in both languages', async t => {
   const f = await provision(t), { client } = await connect(t, f, ['--route', 'shell']);
@@ -229,7 +476,7 @@ test('client read replies do not duplicate text for a document view', async t =>
 });
 
 for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) for (const bound of [false, true]) {
-  test(`real describe pinned schema ${mode}/${route}/${bound ? 'bound' : 'unbound'}`, async t => {
+  test(`real describe pinned 0.0.45 schema ${mode}/${route}/${bound ? 'bound' : 'unbound'}`, async t => {
     const f = await provision(t, bound), { client } = await connect(t, f, ['--route', route, '--mode', mode]);
     if (mode === 'local' && route === 'client') {
       assert.equal((await client.listTools()).tools.some(tool => tool.name === 'describe_workspace_sek'), false);
@@ -238,7 +485,8 @@ for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) fo
       return;
     }
     const description = await call(client, 'describe_workspace_sek');
-    const artefact = await readSchemaArtefact('0.0.19');
+    assert.equal(description.declareAmendment, '0.0.45');
+    const artefact = await readSchemaArtefact('0.0.45');
     const validate = new Ajv2020({ strict: false, allErrors: true }).compile(artefact.schema);
     validate(description);
     const errors = validate.errors ?? [];
@@ -247,6 +495,9 @@ for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) fo
       description.callLog ? ['maxBytes', 'retentionDays'].map(missingProperty => ({
         instancePath: '/callLog', keyword: 'required', params: { missingProperty },
       })) : []);
+    // The pinned schema must reject a declaration carrying the earlier marker.
+    assert.equal(validate({ ...description, declareAmendment: '0.0.19' }), false);
+    assert.ok(validate.errors.some(error => error.instancePath === '/declareAmendment'));
     const tools = new Set((await client.listTools()).tools.map(tool => tool.name));
     for (const container of [...description.scopes, ...description.components])
       for (const operation of container.operations ?? []) assert.ok(tools.has(operation.tool), operation.tool);
@@ -273,24 +524,32 @@ for (const route of ['client', 'shell']) {
     for (const tool of ['file_read_sek', 'workspace_file_sek']) {
       const read = await call(client, tool, { ref: saved.receipt.ref });
       assert.equal(read.content, raw);
+      assert.equal(read.revision, read.sha256);
+      assert.match(read.revision, /^[a-f0-9]{64}$/);
       if (route === 'shell') {
         assert.equal(read.format, 'markdown');
         assert.equal(read.body, '\n# ' + request.title + '\n\n' + request.text);
         assert.doesNotMatch(read.body, /<!-- sek:block:/);
         assert.match(read.body, /<script>inert<\/script>/);
-        assert.deepEqual(read.personView, { textFields: [], initialView: 'document', document: { field: '/body', format: 'markdown', view: 'rendered' } });
+        assert.deepEqual(read.personView, { textFields: [], initialView: 'document', document: { field: '/content', bodyField: '/body', format: 'markdown', view: 'rendered' } });
       } else {
         assert.equal(Object.hasOwn(read, 'body'), false);
         assert.equal(Object.hasOwn(read.personView, 'document'), false);
       }
       document = read;
       partial = await call(client, tool, { ref: saved.receipt.ref, range: { offset: 0, length: 3 } });
-      assert.equal(partial.personView.initialView, 'generic');
+      assert.equal(partial.revision, read.revision);
+      assert.deepEqual(partial.range, { offset: 0, length: 3 });
+      if (route === 'shell') {
+        assert.deepEqual(partial.personView.document, { field: '/content', format: 'text', view: 'source' });
+        assert.equal(partial.personView.firstSentence, '/rangeNotice');
+        assert.match(partial.rangeNotice.en, /Only part of the file is shown/);
+      } else assert.equal(partial.personView.initialView, 'generic');
     }
     const native = await call(client, 'own_work_read', { target: saved.target });
     if (route === 'shell') assert.equal(native.document.content, raw);
     if (route === 'shell') {
-      assert.deepEqual(native.personView.document, { field: '/document/body', format: 'markdown', view: 'rendered' });
+      assert.deepEqual(native.personView.document, { field: '/document/content', bodyField: '/document/body', format: 'markdown', view: 'rendered' });
       assert.equal(native.document.body, '\n# ' + request.title + '\n\n' + request.text);
     }
     else {
@@ -329,7 +588,9 @@ for (const route of ['client', 'shell']) {
     const tree = await call(client, 'workspace_tree_sek', { depth: 3 });
     const other = tree.entries.find(entry => entry.name === 'Other.txt');
     const generic = await call(client, 'file_read_sek', { ref: other.ref });
-    assert.deepEqual(generic.personView, { textFields: [], initialView: 'generic' });
+    assert.deepEqual(generic.personView, route === 'shell'
+      ? { textFields: [], initialView: 'document', document: { field: '/content', format: 'text', view: 'source' } }
+      : { textFields: [], initialView: 'generic' });
     const header = tree.entries.find(entry => entry.name === 'Header.md');
     const readHeader = await call(client, 'file_read_sek', { ref: header.ref });
     assert.equal(readHeader.content, '---\r\nserviceMode: developer\r\n---\r\n# Constructed\r\n');
@@ -404,10 +665,11 @@ for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) {
     const notice = mode === 'box' || route === 'shell' ? baseNotice : `${baseNotice} ${fileNotice}`;
     const hasDescribe = mode === 'box' || route === 'shell';
     const described = await call(client, hasDescribe ? 'describe_workspace_sek' : 'sekundanten_start');
-    assert.equal(described.notice, notice);
+    assert.equal(mode === 'box' ? described.notice.sv : described.notice, notice);
     if (hasDescribe) {
       assert.equal(described.serviceMode, 'ordinary');
-      assert.equal(described.declareAmendment, '0.0.19');
+      assert.equal(described.declareAmendment, '0.0.45');
+      assertLabelledActions(described, tools, { mode });
     } else assert.equal(tools.some(tool => tool.name === 'describe_workspace_sek'), false);
     assert.ok(client.getInstructions().includes(`test-version notice returned by ${hasDescribe ? 'describe_workspace_sek' : 'sekundanten_start'} once at the start, in their announced language`));
     assert.equal(client.getInstructions().includes(fileNotice), false);
@@ -415,20 +677,25 @@ for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) {
       /Never retype or re-encode a file yourself/);
     const before = await snapshotWithoutCallLog(f.location);
     const invoke = async action => {
+      assertLabelledActions({ actions: [action] }, tools, { mode });
       assert.equal(action.kind, 'read');
       for (const language of ['sv', 'en']) assert.ok(action.label[language]?.trim());
-      assert.deepEqual(action.inputSchema, tools.find(tool => tool.name === action.tool)?.inputSchema);
-      assert.equal(action.inputSchema.$schema, 'http://json-schema.org/draft-07/schema#');
+      if (mode === 'local') assert.deepEqual(action.inputSchema, tools.find(tool => tool.name === action.tool)?.inputSchema);
+      assert.equal(validDeclaredAction(action, tools, 'sv', described.declareAmendment), true);
+      assert.equal(action.inputSchema.$schema, mode === 'box' && ['workspace_tree_sek', 'file_read_sek'].includes(action.tool)
+        ? 'https://json-schema.org/draft/2020-12/schema' : 'http://json-schema.org/draft-07/schema#');
       const checkSchema = schema => {
         for (const key of ['$ref', 'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else']) assert.equal(Object.hasOwn(schema, key), false);
         for (const child of Object.values(schema.properties ?? {})) checkSchema(child);
       };
       checkSchema(action.inputSchema);
-      assert.equal(ajv.compile(action.inputSchema)(action.args), true);
+      const validator = action.inputSchema.$schema === 'https://json-schema.org/draft/2020-12/schema' ? new Ajv2020() : ajv;
+      assert.equal(validator.compile(action.inputSchema)(action.args), true);
       return call(client, action.tool, action.args);
     };
     const root = await call(client, 'workspace_tree_sek');
     assert.equal(root.ok, true, JSON.stringify(root));
+    assertLabelledActions(root, tools, { mode });
     for (const entry of root.entries) {
       assert.equal(entry.actions.length, 1);
       const action = entry.actions[0];
@@ -439,6 +706,7 @@ for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) {
     }
     const selected = root.entries.find(entry => entry.name === 'Fabricated browsing');
     const rootPage = await call(client, 'workspace_tree_sek', { limit: 1 });
+    assertLabelledActions(rootPage, tools, { mode });
     assert.deepEqual(rootPage.actions[0].args, { limit: 1, cursor: rootPage.nextCursor });
     assert.equal((await invoke(rootPage.actions[0])).ok, true);
     const opened = await invoke(selected.actions[0]);
@@ -480,7 +748,10 @@ for (const route of ['client', 'shell']) for (const mode of ['local', 'box']) {
     // Restore the fabricated directory before comparing material state.
     await mkdir(join(folder, 'Empty'));
     if (mode === 'box') {
-      assert.deepEqual(tools.map(tool => tool.name), ['describe_workspace_sek', 'workspace_tree_sek', 'file_read_sek', 'workspace_file_sek']);
+      assert.deepEqual(tools.map(tool => tool.name), [...methodTools,
+        ...(route === 'shell' ? ['service_course_read_sek', 'ai_request_add_sek', 'ai_request_add_workspace_sek', 'memo_add_sek', 'ai_request_drop_sek', 'memos_read_sek', 'ai_requests_read_sek']
+          : ['ai_request_done_sek', 'ai_request_drop_sek', 'memos_read_sek', 'ai_requests_read_sek', 'next_step_sek']),
+        'describe_workspace_sek', 'operation_lookup_sek', 'workspace_tree_sek', 'file_read_sek', 'workspace_file_sek']);
       assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
     }
   });
@@ -545,12 +816,14 @@ test('default client route cannot be promoted by clientInfo, a label or request 
 });
 
 for (const route of ['client', 'shell']) for (const connectionMode of ['local-stdio', 'bridged']) {
-  test(`real stdio box stays read-only on ${route}/${connectionMode}`, async t => {
+  test(`real stdio box bounds folder, method and notes tools, plus the course on shell, on ${route}/${connectionMode}`, async t => {
     const f = await provision(t), { client } = await connect(t, f, ['--mode', 'box', '--route', route, '--connection-mode', connectionMode]);
     const reply = await call(client, 'describe_workspace_sek');
-    assert.equal(reply.route, route); assert.equal(reply.connectionMode, connectionMode); assert.equal(reply.readOnly, true);
+    assert.equal(reply.route, route); assert.equal(reply.connectionMode, connectionMode); assert.equal(reply.readOnly, false);
     assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(),
-      ['describe_workspace_sek', 'file_read_sek', 'workspace_file_sek', 'workspace_tree_sek']);
+      ['describe_workspace_sek', 'file_read_sek', ...methodTools, 'workspace_file_sek', 'workspace_tree_sek',
+        'ai_request_drop_sek', 'ai_requests_read_sek', 'memos_read_sek', 'operation_lookup_sek',
+        ...(route === 'shell' ? ['service_course_read_sek', 'ai_request_add_sek', 'ai_request_add_workspace_sek', 'memo_add_sek'] : ['ai_request_done_sek', 'next_step_sek'])].sort());
     assert.equal((await call(client, 'workspace_tree_sek', { scope: 'scope:workspace' })).ok, true);
   });
 }
@@ -562,653 +835,4 @@ test('shell without a configured folder says so and offers no setup action', asy
   assert.equal(reply.message, 'Din studiemapp har inte satts upp ännu. Sätt upp den i din AI-app.');
   assert.equal(reply.personTexts.workspaceNotSetUp.en, 'Your study folder is not set up yet. Set it up in your AI app.');
   for (const tool of setupTools) assert.equal(JSON.stringify(reply).includes(tool), false);
-});
-
-for (const preset of [true, false]) test(`a root chosen by a second client process stops the running shell before reads or saves (preset: ${preset})`, { timeout: testTime(process.platform === 'win32' ? 120_000 : 20_000) }, async t => {
-  const f = await provision(t, true, await chosenRootFixture(t, 'shell-later'));
-  if (!preset) {
-    await writeFile(join(f.state, 'allowed-root'), f.allowed);
-    const at = f.args.indexOf('--workspace-parent'); f.args.splice(at, 2);
-  }
-  const { client: shell } = await connect(t, f, ['--route', 'shell']);
-  assert.equal((await call(shell, 'describe_workspace_sek')).route, 'shell');
-  const { client } = await connect(t, f);
-  const proposed = await call(client, 'init_workspace_sek', { root: f.parent });
-  assert.equal(proposed.code, 'NEEDS_CONFIRMATION');
-  const chosen = await call(client, 'init_workspace_sek', { root: f.parent, confirm: proposed.confirmation.token });
-  assert.equal(chosen.ok, true); assert.equal(chosen.rootChosen, true);
-  assert.equal(await readFile(join(f.state, 'allowed-root'), 'utf8'), f.parent);
-  const before = await snapshotWithoutCallLog(f.location);
-  for (const [name, args] of [
-    ['describe_workspace_sek', {}],
-    ['workspace_tree_sek', { scope: 'scope:workspace', depth: 3 }],
-    ['own_work_create', { operationId: randomUUID(), title: 'Fabricated refused save', text: 'Must never be saved.\n' }],
-  ]) {
-    const reply = await shell.callTool({ name, arguments: args });
-    assert.equal(reply.isError, true, name);
-    assert.equal(reply.structuredContent.code, 'SHELL_CREDENTIAL_INVALID');
-    assert.equal(reply.structuredContent.effect, 'none');
-    assert.equal(reply.structuredContent.message, sessionRefusal);
-    assert.equal(reply.structuredContent.personView.firstSentence, '/message');
-    assert.equal(JSON.stringify(reply).includes(f.credential), false);
-  }
-  await shell.close();
-  assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
-});
-
-for (const defect of ['removed', 'replaced', 'rewritten', 'hardlink', ...(process.platform === 'win32' ? [] : ['permissions'])]) {
-  test(`running shell refuses every call after credential ${defect}, without saving`, async t => {
-    const f = await provision(t), { client } = await connect(t, f, ['--route', 'shell']);
-    assert.equal((await call(client, 'describe_workspace_sek')).route, 'shell');
-    const before = await snapshotWithoutCallLog(f.location);
-    if (defect === 'removed') await rm(f.credential);
-    if (defect === 'replaced') {
-      const replacement = join(f.parent, 'replacement');
-      await writeFile(replacement, await readFile(f.credential), { mode: 0o600 });
-      await protectCredential(replacement);
-      await rename(replacement, f.credential);
-    }
-    if (defect === 'rewritten') await writeFile(f.credential, Buffer.alloc(32, 120));
-    if (defect === 'hardlink') await link(f.credential, join(f.parent, 'linked'));
-    if (defect === 'permissions') await chmod(f.credential, 0o644);
-    for (const [name, args] of [
-      ['describe_workspace_sek', {}], ['support_discover', {}],
-      ['support_prepare', { id: 'foundation', releaseIdentity: 'a'.repeat(64) }],
-      ['method_read_sek', { id: 'foundation', releaseIdentity: 'a'.repeat(64) }],
-      ['workspace_tree_sek', { scope: 'scope:workspace' }],
-      ['own_work_create', { operationId: randomUUID(), title: 'Fabricated invalid credential', text: 'Must never be saved.\n' }],
-    ]) {
-      const reply = await client.callTool({ name, arguments: args });
-      assert.equal(reply.isError, true, name);
-      const data = methodTools.includes(name) ? methodReply(reply) : reply.structuredContent;
-      assert.deepEqual(data, { ok: false, code: 'SHELL_CREDENTIAL_INVALID',
-        message: sessionRefusal, effect: 'none',
-        personView: { textFields: ['/message'], firstSentence: '/message', initialView: 'generic' } });
-      assert.equal(JSON.stringify(reply).includes(f.credential), false);
-    }
-    await client.close();
-    assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
-  });
-}
-
-test('credential invalidity stays latched after a transient read fault with the credential unchanged',async t=>{
-  const f=await provision(t),flag=join(f.parent,'credential-read-fault'),probe=join(f.parent,'credential-read-probe.mjs');
-  await writeFile(probe,`
-    import fs from 'node:fs/promises';
-    import { existsSync } from 'node:fs';
-    import { syncBuiltinESMExports } from 'node:module';
-    const original=fs.open;
-    fs.open=async function(path,...args){
-      if(String(path)===${JSON.stringify(f.credential)}&&existsSync(${JSON.stringify(flag)}))throw Object.assign(Error('Fabricated transient read fault'),{code:'EACCES'});
-      return original.call(this,path,...args);
-    };
-    syncBuiltinESMExports();
-  `);
-  f.args.unshift('--import',pathToFileURL(probe).href);
-  const {client}=await connect(t,f,['--route','shell']);
-  assert.equal((await call(client,'describe_workspace_sek')).route,'shell');
-  const credential=await readFile(f.credential),before=await snapshotWithoutCallLog(f.location);
-  await writeFile(flag,'Fabricated transient fault');
-  assert.equal((await call(client,'describe_workspace_sek')).code,'SHELL_CREDENTIAL_INVALID');
-  await rm(flag);
-  for(const [name,args] of [['describe_workspace_sek',{}],['own_work_create',{operationId:randomUUID(),title:'Fabricated forbidden write',text:'Must remain unsaved.\n'}]]){
-    const reply=await call(client,name,args);assert.equal(reply.code,'SHELL_CREDENTIAL_INVALID');assert.equal(reply.effect,'none');
-  }
-  assert.deepEqual(await readFile(f.credential),credential);assert.deepEqual(await snapshotWithoutCallLog(f.location),before);
-  const fresh=await connect(t,f,['--route','shell']);assert.equal((await call(fresh.client,'describe_workspace_sek')).route,'shell');
-});
-
-test('Windows shell checks the ACL once before MCP, with no PowerShell on later calls', { skip: process.platform !== 'win32' }, async t => {
-  const f = await provision(t), probe = join(f.parent, 'acl-probe.mjs'), count = join(f.parent, 'acl-count');
-  // Observe the real child process without replacing the ACL check or its result.
-  await writeFile(probe, `
-    import children from 'node:child_process';
-    import { appendFileSync } from 'node:fs';
-    import { syncBuiltinESMExports } from 'node:module';
-    const original = children.execFile;
-    children.execFile = function (file, ...args) {
-      if (file === 'powershell.exe') appendFileSync(process.env.SEK_TEST_ACL_COUNT, 'check\\n');
-      return original.call(this, file, ...args);
-    };
-    syncBuiltinESMExports();
-  `);
-  f.args.unshift('--import', pathToFileURL(probe).href); f.env.SEK_TEST_ACL_COUNT = count;
-  const { client } = await connect(t, f, ['--route', 'shell']);
-  assert.equal(await readFile(count, 'utf8'), 'check\n');
-  for (let i = 0; i < 3; i++) {
-    assert.equal((await call(client, 'describe_workspace_sek')).route, 'shell');
-    assert.equal((await call(client, 'workspace_tree_sek', { scope: 'scope:workspace' })).ok, true);
-  }
-  assert.equal(await readFile(count, 'utf8'), 'check\n');
-});
-
-async function refusedLaunch(t, f, extra = ['--route', 'shell', '--client-label', 'fabricated-reader']) {
-  const child = spawn(process.execPath, [...f.args, ...extra], { cwd: process.cwd(), env: f.env, stdio: ['pipe', 'pipe', 'pipe'] });
-  cleanupAfterTest(t, async () => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = new Promise(resolve => child.once('close', resolve));
-    child.kill();
-    await closed;
-  }, 'close');
-  let stdout = '', stderr = '';
-  child.stdout.on('data', bytes => { stdout += bytes; }); child.stderr.on('data', bytes => { stderr += bytes; });
-  child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fabricated', version: '1' } } }) + '\n');
-  const code = await new Promise(resolve => child.on('close', resolve));
-  assert.equal(code, 1); assert.equal(stdout, '');
-  assert.equal(stderr.includes(f.credential), false);
-  if (f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE) assert.equal(stderr.includes(f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE), false);
-  assert.equal(stderr.includes('SECRET_SENTINEL'), false);
-  return stderr;
-}
-for (const defect of ['absent', 'missing', 'short', 'newline-short', 'too-large', 'directory', 'symlink', 'ancestor-link', 'hardlink', 'package', 'visible', 'remembered-root', 'state', 'relative-file', ...(process.platform === 'win32' ? ['inherited-acl', 'extra-allow-rule', 'wrong-owner'] : ['permissions', 'group-read'])]) {
-  test(`shell credential refuses ${defect} before MCP with fixed bilingual text`, { timeout: testTime(process.platform === 'win32' ? 120_000 : 30_000) }, async t => {
-    const f = await provision(t);
-    if (defect === 'absent') delete f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE;
-    if (defect === 'missing') f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE += '-absent';
-    if (defect === 'short' || defect === 'newline-short') await writeFile(f.credential, 'SECRET_SENTINEL'.padEnd(31, 'x') + (defect === 'newline-short' ? '\n' : ''));
-    if (defect === 'too-large') await writeFile(f.credential, Buffer.alloc(4097, 120));
-    if (defect === 'directory') f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE = f.parent;
-    if (defect === 'symlink') {
-      const alias = join(f.parent, 'alias');
-      try { await symlink(f.credential, alias); }
-      catch (error) {
-        if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
-        t.skip('Windows file symlink privilege is unavailable (EPERM); enable Developer Mode or the required privilege');
-        return;
-      }
-      f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE = alias;
-    }
-    if (defect === 'ancestor-link') {
-      const alias = join(f.parent, 'alias');
-      try { await symlink(f.parent, alias, 'junction'); }
-      catch (error) {
-        if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
-        t.skip('Windows symlink privilege is unavailable (EPERM); enable Developer Mode or the required privilege');
-        return;
-      }
-      f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE = join(alias, 'credential');
-    }
-    if (defect === 'hardlink') await link(f.credential, join(f.parent, 'linked'));
-    if (defect === 'permissions') await chmod(f.credential, 0o644);
-    if (defect === 'group-read') await chmod(f.credential, 0o640);
-    if (defect === 'inherited-acl') await promisify(execFile)('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `
-      $ErrorActionPreference = 'Stop'
-      $acl = [System.IO.File]::GetAccessControl($env:SEKUNDANTEN_SHELL_CREDENTIAL_FILE)
-      $acl.SetAccessRuleProtection($false, $true)
-      [System.IO.File]::SetAccessControl($env:SEKUNDANTEN_SHELL_CREDENTIAL_FILE, $acl)
-    `], { env: f.env, timeout: testTime(30000), windowsHide: true });
-    if (defect === 'extra-allow-rule' || defect === 'wrong-owner') {
-      try {
-        await promisify(execFile)('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `
-          $ErrorActionPreference = 'Stop'
-          $acl = [System.IO.File]::GetAccessControl($env:SEKUNDANTEN_SHELL_CREDENTIAL_FILE)
-          if ('${defect}' -eq 'extra-allow-rule') {
-            $sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')
-            $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'Read', 'Allow')))
-          } else {
-            $sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
-            $acl.SetOwner($sid)
-          }
-          try { [System.IO.File]::SetAccessControl($env:SEKUNDANTEN_SHELL_CREDENTIAL_FILE, $acl) }
-          catch {
-            $cause = $_.Exception
-            while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
-            if ('${defect}' -eq 'wrong-owner' -and ($cause -is [System.UnauthorizedAccessException] -or
-                $cause -is [System.Security.AccessControl.PrivilegeNotHeldException] -or $cause -is [System.Security.SecurityException] -or
-                ($cause -is [System.InvalidOperationException] -and
-                 $cause.Message -match '^The security identifier is not allowed to be the owner of this object\\.?$'))) { exit 77 }
-            throw
-          }
-          $changed = [System.IO.File]::GetAccessControl($env:SEKUNDANTEN_SHELL_CREDENTIAL_FILE)
-          if (-not $changed.AreAccessRulesProtected) { throw 'Fabricated credential protection was lost' }
-          if ('${defect}' -eq 'wrong-owner' -and $changed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) {
-            throw 'Fabricated credential owner was not changed'
-          }
-          if ('${defect}' -eq 'extra-allow-rule') {
-            $found = $false
-            foreach ($rule in $changed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
-              if ($rule.IdentityReference.Value -eq $sid.Value -and $rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) { $found = $true }
-            }
-            if (-not $found) { throw 'Fabricated credential extra allow rule was not added' }
-          }
-        `], { env: f.env, timeout: testTime(30000), windowsHide: true });
-      } catch (error) {
-        if (defect !== 'wrong-owner' || error.code !== 77) throw error;
-        t.diagnostic('Windows refused to set the credential owner to Administrators; the wrong-owner refusal was not exercised.');
-        t.skip('Windows refused the wrong-owner fixture mutation');
-        return;
-      }
-    }
-    if (defect === 'package' || defect === 'visible') {
-      let directory = f.allowed;
-      if (defect === 'package') {
-        directory = await mkdtemp(join(f.parent, 'package-'));
-        cleanupAfterTest(t, () => rm(directory, { recursive: true, force: true }));
-        // Credential admission precedes loading the method bundle or workspace layout.
-        await cp(resolve('dist'), join(directory, 'dist'), { recursive: true });
-        await cp(resolve('package.json'), join(directory, 'package.json'));
-        await symlink(resolve('node_modules'), join(directory, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
-        f.args[0] = join(directory, 'dist/index.js');
-      }
-      const file = join(directory, 'credential');
-      await writeFile(file, credentialBytes(), { mode: 0o600 }); cleanupAfterTest(t, () => rm(file, { force: true })); f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE = file;
-    }
-    if (defect === 'remembered-root') {
-      await writeFile(join(f.state, 'allowed-root'), f.allowed);
-      const file = join(f.allowed, 'credential'); await writeFile(file, credentialBytes(), { mode: 0o600 }); f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE = file;
-      const at = f.args.indexOf('--workspace-parent'); f.args.splice(at, 2);
-    }
-    if (defect === 'state') {
-      const file = join(f.state, 'credential'); await writeFile(file, credentialBytes(), { mode: 0o600 }); f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE = file;
-    }
-    if (defect === 'relative-file') f.env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE = 'fabricated-relative-credential-file';
-    const stderr = await refusedLaunch(t, f);
-    assert.match(stderr, /SHELL_CREDENTIAL_INVALID/); assert.match(stderr, /Shellanslutningen/); assert.match(stderr, /The shell route/);
-    assert.match(stderr, /No connection or tool inventory was opened/);
-  });
-}
-
-for (const ending of ['', '\n', '\r\n']) test(`32 credential bytes excluding trailing ${JSON.stringify(ending)} serve shell`, async t => {
-  const f = await provision(t, false); await writeFile(f.credential, Buffer.concat([credentialBytes(), Buffer.from(ending)]));
-  const { client } = await connect(t, f, ['--route', 'shell']);
-  assert.equal((await call(client, 'describe_workspace_sek')).route, 'shell');
-});
-
-for (const extra of [['--route', 'ai'], ['--route', 'teacher'], ['--route', ''], ['--connection-mode', 'unknown']]) {
-  test(`invalid launch selector is refused: ${extra.join(' ')}`, async t => {
-    assert.match(await refusedLaunch(t, await provision(t, false), extra), /INCOMPATIBLE_OPTIONS/);
-  });
-}
-
-for (const [name, expected] of [
-  [' 42 My_CLIENT / v2---', 'my-client-v2'], ['ÅÄÖ É 中文', 'unknown-client'],
-  ['9--ABC---', 'abc'], ['-'.repeat(70), 'unknown-client'],
-  ['A'.repeat(63) + ' / tail', 'a'.repeat(63)], ['B'.repeat(70), 'b'.repeat(64)],
-  ['NOVA', 'nova'], ['', 'unknown-client'], ['K_İ_ABC', 'abc'],
-]) test(`real stdio clientInfo label: ${JSON.stringify(name)}`, async t => {
-  const f = await provision(t);
-  const client = new Client({ name, version: '1' }); cleanupAfterTest(t, () => client.close(), 'close');
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: f.args, env: f.env, cwd: process.cwd(), stderr: 'pipe' }));
-  const saved = await call(client, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated normalisation', text: 'Fixture.\n' });
-  assert.deepEqual(saved.receipt?.caller, { route: 'client', client: expected });
-  await client.close();
-  const rows = await readRows(join(f.location, '_system/logs/events.jsonl'));
-  assert.deepEqual(rows.at(-1).caller, { route: 'client', client: expected });
-});
-
-test('two real stdio routes refuse cross-route history and retain same-route receipts after restart', { timeout: testTime(300_000) }, async t => {
-  const f = await provision(t);
-  const connections = {};
-  for (const route of ['client', 'shell']) connections[route] = (await connect(t, f, ['--route', route, '--client-label', 'fixture-' + route])).client;
-  const histories = [];
-  for (const route of ['client', 'shell']) {
-    const author = connections[route], stranger = connections[route === 'client' ? 'shell' : 'client'];
-    const create = { operationId: randomUUID(), title: 'Fabricated ' + route, text: 'Constructed.\n' };
-    const saved = await call(author, 'own_work_create', create);
-    const doc = (await call(author, 'own_work_read', { target: saved.target })).document;
-    const edit = { target: saved.target, operationId: randomUUID(), expectedRevision: doc.revision,
-      changes: { properties: { set: { title: 'Edited ' + route } } } };
-    const edited = await call(author, 'own_work_commit', edit);
-    const add = { operationId: randomUUID(), under: workspaceReadRef('Osorterat'),
-      name: 'fixture-' + route + '.txt', mediaType: 'text/plain', content: Buffer.from('Fixture.\n').toString('base64') };
-    const added = await call(author, 'material_add_sek', add);
-    const records = [];
-    for (const [folder, id] of [['created', create.operationId], ['journal', edit.operationId], ['material', add.operationId]]) {
-      const path = join(f.location, '_system/own-work', folder, id + '.json'); records.push([path, await readFile(path)]);
-    }
-    for (const [tool, args] of [
-      ['operation_lookup_sek', { operationId: create.operationId }], ['own_work_create', create],
-      ['operation_lookup_sek', { operationId: edit.operationId }], ['own_work_commit', edit],
-      ['own_work_operation_read', { target: saved.target, operationId: edit.operationId }],
-      ['own_work_operation_recover', { target: saved.target, operationId: edit.operationId }],
-      ['operation_lookup_sek', { operationId: add.operationId }], ['material_add_sek', add],
-    ]) {
-      const reply = await call(stranger, tool, args);
-      assert.equal(reply.code, 'NOT_FOUND', route + ' ' + tool); assert.equal(reply.effect, 'none');
-      assert.equal(reply.receipt, undefined);
-      if (tool.startsWith('own_work_') || tool === 'operation_lookup_sek') assert.match(reply.personTexts.en, /That save cannot be found/);
-      if (['operation_lookup_sek', 'own_work_operation_read', 'own_work_operation_recover'].includes(tool)) {
-        const unseen = await call(stranger, tool, { ...args, operationId: randomUUID() });
-        assert.deepEqual(unseen, reply, 'unseen and foreign-route histories must have identical envelopes: ' + tool);
-        assert.equal(JSON.stringify(unseen), JSON.stringify(reply), 'payload bytes: ' + tool);
-      }
-    }
-    for (const [path, bytes] of records) assert.deepEqual(await readFile(path), bytes);
-    histories.push({ route, create, saved, edit, edited, add, added });
-  }
-  for (const client of Object.values(connections)) await client.close();
-  for (const history of histories) {
-    const { client } = await connect(t, f, ['--route', history.route, '--client-label', 'different-connection']);
-    for (const [tool, args, receipt] of [
-      ['own_work_create', history.create, history.saved.receipt], ['own_work_commit', history.edit, history.edited.receipt],
-      ['material_add_sek', history.add, history.added.receipt],
-      ...[[history.create, history.saved], [history.edit, history.edited], [history.add, history.added]].map(([request, reply]) =>
-        ['operation_lookup_sek', { operationId: request.operationId }, reply.receipt]),
-    ]) assert.deepEqual((await call(client, tool, args)).receipt, receipt);
-  }
-});
-
-for (const extra of [
-  ['--route', 'shell'], ['--mode', 'box'], ['--mode', 'box', '--route', 'shell'],
-  ...['', 'Upper', '9first', 'with_space', 'a'.repeat(65), 'é', 'a/b'].map(label => ['--client-label', label]),
-  ['--client', 'stdio'],
-]) test(`caller label refuses before MCP: ${JSON.stringify(extra)}`, async t => {
-  assert.match(await refusedLaunch(t, await provision(t), extra), /INCOMPATIBLE_OPTIONS|START_FAILED/);
-});
-
-for (const historical of [undefined, { route: 'ai', client: 'historical-client' }, { route: 'teacher', client: 'historical-shell' }]) {
-  test(`real stdio history without current route authority is refused unchanged: ${JSON.stringify(historical)}`, async t => {
-    const f = await provision(t), { client: original } = await connect(t, f);
-    const creation = { operationId: randomUUID(), title: 'Fabricated older save', text: 'Fixture.\n' };
-    const saved = await call(original, 'own_work_create', creation);
-    const commit = { target: saved.target, operationId: randomUUID(), expectedRevision: saved.revision, changes: { properties: { set: { title: 'Fabricated later title' } } } };
-    await call(original, 'own_work_commit', commit);
-    const imported = { operationId: randomUUID(), under: workspaceReadRef('Osorterat'),
-      name: 'fabricated-old.txt', mediaType: 'text/plain', content: Buffer.from('Fixture.\n').toString('base64') };
-    await call(original, 'material_add_sek', imported); await original.close();
-    const records = [];
-    for (const [folder, operationId] of [['created', creation.operationId], ['journal', commit.operationId], ['material', imported.operationId]]) {
-      const path = join(f.location, '_system/own-work', folder, operationId + '.json'), record = JSON.parse(await readFile(path));
-      if (historical) record.caller = historical; else delete record.caller;
-      if (record.receipt) { if (historical) record.receipt.caller = historical; else delete record.receipt.caller; }
-      const bytes = JSON.stringify(record); await writeFile(path, bytes); records.push([path, bytes]);
-    }
-    const { client } = await connect(t, f, ['--route', 'shell', '--client-label', 'new-reader']);
-    for (const reply of [
-      await call(client, 'operation_lookup_sek', { operationId: creation.operationId }),
-      await call(client, 'own_work_create', creation),
-      await call(client, 'operation_lookup_sek', { operationId: commit.operationId }),
-      await call(client, 'own_work_operation_read', { target: saved.target, operationId: commit.operationId }),
-      await call(client, 'own_work_commit', commit),
-      await call(client, 'operation_lookup_sek', { operationId: imported.operationId }),
-      await call(client, 'material_add_sek', imported),
-    ]) {
-      assert.equal(reply.code, 'NOT_FOUND'); assert.equal(reply.effect, 'none'); assert.equal(reply.receipt, undefined);
-    }
-    for (const [path, bytes] of records) assert.equal(await readFile(path, 'utf8'), bytes);
-  });
-}
-
-for (const label of ['a', 'x'.repeat(64), 'free-label-9-']) {
-  test(`a supplied valid label wins unchanged: ${label}`, async t => {
-    const f = await provision(t), { client } = await connect(t, f, ['--client-label', label], {}, 'SHELL person metadata');
-    const saved = await call(client, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated supplied label', text: 'Fixture.\n' });
-    assert.deepEqual(saved.receipt.caller, { route: 'client', client: label });
-    assert.equal((await client.listTools()).tools.some(tool => tool.name === 'describe_workspace_sek'), false);
-  });
-}
-
-test('init confirmation points its first sentence at both supplied languages', async t => {
-  const f = await provision(t, false), { client } = await connect(t, f, ['--route', 'client']);
-  const reply = await call(client, 'init_workspace_sek', { location: f.location });
-  assert.equal(reply.code, 'NEEDS_CONFIRMATION');
-  assert.equal(typeof reply.personTexts?.sv, 'string');
-  assert.equal(typeof reply.personTexts?.en, 'string');
-  assert.equal(reply.personView.firstSentence, '/personTexts');
-});
-
-test('R12 every offered action uses a real tool schema across routes, modes, scopes, components and documents', async t => {
-  for (const mode of ['local', 'box']) for (const route of ['client', 'shell']) {
-    const f = await provision(t), { client } = await connect(t, f, ['--route', route, '--mode', mode]);
-    const tools = (await client.listTools()).tools, offered = new Map(tools.map(tool => [tool.name, tool]));
-    const seen = { scope: 0, component: 0, document: 0 }, failures = [];
-    const walk = (node, path = '', owner = '') => {
-      if (Array.isArray(node)) { node.forEach((value, index) => walk(value, `${path}/${index}`, owner)); return; }
-      if (!node || typeof node !== 'object') return;
-      for (const [key, value] of Object.entries(node)) {
-        if (key === 'inputSchema') continue;
-        const location = `${mode}/${route}${path}/${key}`;
-        if (key === 'actions' || key === 'operations') {
-          assert.ok(Array.isArray(value), location);
-          for (const action of value) {
-            if (owner) seen[owner]++;
-            const where = `${location}/${action.name}`;
-            try {
-              assert.equal(typeof action.name, 'string', where);
-              assert.ok(['read', 'operation', 'lookup', 'replay'].includes(action.kind), where + ' kind');
-              assert.ok(typeof action.label === 'string' ? action.label.length : action.label?.sv && action.label?.en, where + ' label');
-              const tool = offered.get(action.tool); assert.ok(tool, where + ' tool');
-              assert.equal(action.inputSchema?.type, 'object', where + ' inputSchema');
-              assert.deepEqual(action.inputSchema, tool.inputSchema, where + ' schema drift');
-              for (const alias of action.aliases ?? []) assert.ok(offered.has(alias), where + ' alias');
-              for (const fixed of Object.keys(action.args ?? {})) assert.ok(Object.hasOwn(action.inputSchema.properties ?? {}, fixed), where + ' binding');
-              if (['lookup', 'replay'].includes(action.kind)) assert.match(action.operationId, /^[0-9a-f-]{36}$/);
-            } catch (error) { failures.push(error.message); }
-          }
-        } else walk(value, `${path}/${key}`, key === 'scopes' ? 'scope' : key === 'components' ? 'component'
-          : ['documents', 'items', 'entries'].includes(key) ? 'document' : owner);
-      }
-    };
-    const canInitialise = mode === 'local' && route === 'client';
-    if (!canInitialise) walk(await call(client, 'describe_workspace_sek'));
-    else assert.equal(offered.has('describe_workspace_sek'), false);
-    assert.equal(offered.has('init_workspace_sek'), canInitialise);
-    if (canInitialise) {
-      const initialised = await call(client, 'init_workspace_sek', { location: f.location });
-      assert.equal(initialised.ok, true); walk(initialised, '/init');
-    }
-    walk(await call(client, 'workspace_tree_sek'), '/tree');
-    assert.ok(seen.scope > 0 && seen.document > 0, JSON.stringify({ mode, route, seen }));
-    if (mode === 'local' && route === 'shell') assert.ok(seen.component > 0);
-    else assert.equal(seen.component, 0, 'Box and the local client supply no describe component actions');
-    assert.deepEqual(failures, [], `${mode}/${route}: every declared action must be usable`);
-  }
-});
-
-const readerTools = ['describe_workspace_sek', 'workspace_tree_sek', 'file_read_sek', 'workspace_file_sek',
-  'sekundanten_start', 'support_discover', 'support_prepare', 'method_read_sek', 'own_work_describe',
-  'own_work_list', 'course_overview', 'own_work_read', 'own_work_operation_read', 'operation_lookup_sek'];
-const readerWriters = ['own_work_create', 'course_folder_create', 'own_work_commit', 'own_work_operation_recover', 'material_add_sek'];
-test('Reader own-work descriptions offer only reading and historical lookup', async t => {
-  const { client } = await connect(t, await provision(t, false), ['--route', 'shell', '--read-only', 'true']);
-  const tools = (await client.listTools()).tools;
-  for (const name of ['own_work_describe', 'own_work_read', 'own_work_operation_read']) {
-    const description = tools.find(tool => tool.name === name).description;
-    assert.doesNotMatch(description, /\bsav(?:e|es|ing)\b|\bspara\b|own_work_create|own_work_commit/i, name);
-    assert.match(description, /read|lookup/i, name);
-  }
-});
-
-for (const tool of ['own_work_list', 'own_work_read']) test(`Reader ${tool} reports no editable text or properties`, async t => {
-  const f = await provision(t), { client: writer } = await connect(t, f, ['--route', 'shell']);
-  const saved = await call(writer, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated capabilities', text: 'Fabricated editable text.\n' });
-  assert.equal(saved.ok, true);
-  const args = tool === 'own_work_list' ? { workspaceId: saved.target.workspaceId } : { target: saved.target };
-  const ordinary = await call(writer, tool, args);
-  const documents = reply => tool === 'own_work_list' ? reply.documents : [reply.document];
-  assert.ok(documents(ordinary).every(document => document.editable === true));
-  if (tool === 'own_work_read') assert.ok(Object.values(ordinary.document.propertyEditable).some(Boolean));
-  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'true']);
-  const reply = await call(client, tool, args);
-  assert.equal(reply.ok, true);
-  for (const document of documents(reply)) {
-    assert.equal(document.editable, false);
-    assert.ok(Object.values(document.propertyEditable ?? {}).every(value => value === false));
-    assert.ok((document.blocks ?? []).every(block => block.editable === false));
-  }
-});
-
-for (const language of ['sv', 'en']) for (const readOnly of [true, false]) test(`${readOnly ? 'Reader' : 'ordinary'} start reports a differing recorded structure: ${language}`, async t => {
-  const f = await provision(t, false);
-  const config = await initConfig(process.cwd(), f.allowed, 'fixture', { stateDir: f.state });
-  config.layout.folders = config.layout.folders.map(folder => folder === 'Eget material' ? 'Earlier own material' : folder);
-  config.layout.components = config.layout.components.map(component => component.kind === 'own' ? { ...component, folder: 'Earlier own material' } : component);
-  const proposal = await initWorkspace(config, { location: f.location });
-  assert.equal((await initWorkspace(config, { location: f.location, confirm: proposal.confirmation.token })).ok, true);
-  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', String(readOnly)], {
-    experimental: { 'nova-ps-extension': { personLanguage: language } },
-  });
-  const start = await call(client, 'sekundanten_start');
-  assert.equal(start.folder.binding, 'bound');
-  assert.equal(start.tools.own_work, 'unavailable');
-  assert.equal(start.say[2], language === 'en'
-    ? `Your folder is connected, but its recorded structure differs from this version. Sekundanten cannot read${readOnly ? '' : ' or save'} your material in that folder.`
-    : `Din mapp är ansluten, men dess sparade struktur skiljer sig från den här versionens. Sekundanten kan inte läsa${readOnly ? '' : ' eller spara'} ditt material i den mappen.`);
-});
-
-for (const option of ['workspace', 'experiment']) test(`Reader refuses --${option} before credentials or state work`, async t => {
-  const root = await temporaryDirectory(t, 'sek-reader-incompatible-');
-  const env = { ...process.env, SEKUNDANTEN_STATE_DIR: join(root, 'state') };
-  delete env.SEKUNDANTEN_SHELL_CREDENTIAL_FILE;
-  const result = spawnSync(process.execPath, ['dist/index.js', '--route', 'shell', '--client-label', 'fixture-reader', '--read-only', 'true',
-    `--${option}`, option === 'workspace' ? join(root, 'workspace') : 'reviewing-and-reworking-text'],
-  { env, encoding: 'utf8', input: '', timeout: testTime(5000) });
-  assert.equal(result.status, 1);
-  assert.equal(result.stdout, '');
-  assert.equal(result.stderr, 'INCOMPATIBLE_OPTIONS\n');
-  assert.deepEqual(await readdir(root), []);
-});
-
-for (const bound of [false, true]) test(`read-only Reader keeps exactly the read tools and Teori, bound ${bound}`, async t => {
-  const f = await provision(t, bound);
-  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'true']);
-  const tools = (await client.listTools()).tools;
-  assert.deepEqual(tools.map(tool => tool.name).sort(), [...readerTools].sort());
-  const description = await call(client, 'describe_workspace_sek');
-  assert.equal(description.readOnly, true);
-  assert.equal(description.mode, 'local');
-  assert.equal(description.serviceMode, 'ordinary');
-  assert.equal(description.capabilities.includes('material.add'), false);
-  assert.equal(description.capabilities.includes('lookup'), bound);
-  assert.equal(description.receiptRetention, undefined);
-  const walk = node => {
-    if (!node || typeof node !== 'object') return;
-    assert.equal(Object.hasOwn(node, 'addTarget'), false);
-    for (const action of [...node.actions ?? [], ...node.operations ?? []]) {
-      assert.equal(readerWriters.includes(action.tool), false);
-      assert.ok(tools.some(tool => tool.name === action.tool), action.tool);
-    }
-    for (const [key, value] of Object.entries(node)) if (key !== 'inputSchema') walk(value);
-  };
-  walk(description);
-  const theory = description.components.find(component => component.label === 'Teori');
-  assert.equal(theory.operations[0].tool, 'method_read_sek');
-  if (bound) {
-    assert.deepEqual(description.callLog.files, ['_system/logs/calls.jsonl', '_system/logs/calls.1.jsonl']);
-    const own = await call(client, 'own_work_describe');
-    for (const capability of ['create', 'commit', 'operationRecover']) assert.equal(own.capabilities[capability], false);
-  }
-  assert.match(description.description.en, /saving happens in the AI client/i);
-  assert.doesNotMatch(description.dataLocationText.en, /program saves|later save|new saved text/i);
-  assert.match(description.dataLocationText.en, /call log.*method-delivery log/);
-  const start = await call(client, 'sekundanten_start');
-  assert.doesNotMatch(start.say.join(' '), /can save|saved in|before continuing to save/i);
-  const prepare = tools.find(tool => tool.name === 'support_prepare');
-  assert.doesNotMatch(prepare.description, /Use own_work_create only/);
-  assert.match(prepare.description, /saving happens in the AI client/i);
-  if (bound) {
-    const method = methodReply(await client.callTool({ name: 'method_read_sek', arguments: {
-      id: 'entry', releaseIdentity: description.components.find(component => component.id === 'methods').releaseIdentity,
-    } }));
-    assert.equal(method.ok, true);
-    assert.ok((await readRows(join(f.location, '_system/logs/delivery.jsonl'))).length > 0);
-    assert.ok((await readRows(join(f.location, '_system/logs/calls.jsonl'))).length > 0);
-  }
-});
-
-test('read-only Reader refuses every writer as unknown with no document, journal or lock effect', async t => {
-  const f = await provision(t), { client: writer } = await connect(t, f, ['--route', 'shell']);
-  const saved = await call(writer, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated kept text', text: 'Fabricated content.\n' });
-  assert.equal(saved.ok, true);
-  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'true']);
-  const read = await call(client, 'own_work_read', { target: saved.target });
-  assert.equal(read.ok, true);
-  assert.ok(read.document.content.includes('Fabricated content.'));
-  const listed = await call(client, 'own_work_list', { workspaceId: saved.target.workspaceId });
-  assert.ok(listed.documents.some(document => document.target.objectId === saved.target.objectId));
-  const before = await snapshotWithoutCallLog(f.location);
-  for (const [name, args] of [
-    ['own_work_create', { operationId: randomUUID(), title: 'Refused creation', text: 'Fixture.\n' }],
-    ['course_folder_create', { operationId: randomUUID(), course: 'Fixture', name: 'Refused folder' }],
-    ...[{ set: { title: 'Refused title' } }, { unset: ['title'] }].map(properties => ['own_work_commit', {
-      target: saved.target, operationId: randomUUID(), expectedRevision: saved.revision, changes: { properties },
-    }]),
-    ['own_work_operation_recover', { target: saved.target, operationId: randomUUID() }],
-    ['material_add_sek', { operationId: randomUUID(), under: workspaceReadRef('Osorterat'), name: 'refused.txt', mediaType: 'text/plain', content: 'Rml4dHVyZS4=' }],
-    ...setupTools.map(name => [name, {}]), ['usage_export_sek', {}],
-  ]) {
-    const reply = await client.callTool({ name, arguments: args });
-    assert.equal(reply.isError, true, name);
-    assert.match(reply.content[0].text, /not found|unknown tool/i, name);
-    assert.deepEqual(await snapshotWithoutCallLog(f.location), before, name);
-  }
-  const unseen = randomUUID();
-  assert.equal((await call(client, 'operation_lookup_sek', { operationId: unseen })).code, 'NOT_FOUND');
-  assert.equal((await call(client, 'own_work_operation_read', { target: saved.target, operationId: unseen })).code, 'NOT_FOUND');
-});
-
-for (const tool of ['workspace_tree_sek', 'file_read_sek', 'workspace_file_sek', 'own_work_list', 'own_work_read']) for (const readOnly of [true, false]) {
-  test(`${readOnly ? 'read-only' : 'ordinary'} ${tool} ${readOnly ? 'preserves' : 'cleans'} a publication pair`, async t => {
-    const f = await provision(t), { client: writer } = await connect(t, f, ['--route', 'shell']);
-    const saved = await call(writer, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated publication pair', text: 'Fabricated bytes.\n' });
-    await writer.close();
-    const directory = join(f.location, 'Eget material'), name = (await readdir(directory)).find(name => name.endsWith('.md'));
-    const path = join(directory, name), temporary = join(directory, publicationName(name, randomUUID()));
-    await link(path, temporary);
-    const lock = join(f.location, '_system/own-work/journal/workspace.lock'), beforeLock = await stat(lock);
-    const { client } = await connect(t, f, ['--route', 'shell', '--read-only', String(readOnly)]);
-    const before = await snapshotWithoutCallLog(f.location);
-    const args = tool === 'workspace_tree_sek' ? { under: workspaceReadRef('Eget material') }
-      : tool === 'own_work_list' ? { workspaceId: saved.target.workspaceId }
-      : tool === 'own_work_read' ? { target: saved.target } : { ref: workspaceReadRef('Eget material/' + name) };
-    const reply = await call(client, tool, args);
-    if (readOnly && ['file_read_sek', 'workspace_file_sek', 'own_work_read'].includes(tool)) {
-      assert.equal(reply.code, 'NOT_FOUND');
-      assert.equal(reply.effect, 'none');
-    } else {
-      assert.equal(reply.ok, true, JSON.stringify(reply));
-      const entries = tool === 'own_work_list' ? reply.documents : reply.entries;
-      if (readOnly) assert.equal(entries.some(entry => entry.name === name), false);
-      else if (tool === 'own_work_list' || tool === 'workspace_tree_sek') assert.ok(entries.some(entry => entry.name === name));
-    }
-    if (!readOnly) {
-      assert.equal((await stat(path)).nlink, 1);
-      await assert.rejects(stat(temporary), { code: 'ENOENT' });
-      return;
-    }
-    assert.equal((await stat(path)).nlink, 2);
-    assert.equal((await stat(temporary)).nlink, 2);
-    const afterLock = await stat(lock);
-    for (const field of ['ino', 'size', 'mtimeMs', 'ctimeMs']) assert.equal(afterLock[field], beforeLock[field], field);
-    assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
-  });
-}
-
-for (const tool of ['own_work_operation_read', 'operation_lookup_sek']) test(`Reader ${tool} withholds a publication pair without changing history or its writer lock`, async t => {
-  const f = await provision(t), { client: writer } = await connect(t, f, ['--route', 'shell']);
-  const saved = await call(writer, 'own_work_create', { operationId: randomUUID(), title: 'Fabricated history pair', text: 'Fabricated bytes.\n' });
-  const operationId = randomUUID();
-  assert.equal((await call(writer, 'own_work_commit', { target: saved.target, operationId, expectedRevision: saved.revision,
-    changes: { properties: { set: { title: 'Fabricated updated title' } } } })).state, 'confirmed');
-  await writer.close();
-  const path = join(f.location, 'Eget material', saved.name), temporary = join(f.location, 'Eget material', publicationName(saved.name, randomUUID()));
-  await link(path, temporary);
-  const lock = join(f.location, '_system/own-work/journal/workspace.lock'), beforeLock = await stat(lock);
-  const { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'true']);
-  const before = await snapshotWithoutCallLog(f.location);
-  const args = { operationId, ...(tool === 'own_work_operation_read' ? { target: saved.target } : {}) };
-  const reply = await call(client, tool, args);
-  assert.equal(reply.code, 'NOT_FOUND', JSON.stringify(reply));
-  assert.equal(reply.effect, 'none');
-  assert.deepEqual(await snapshotWithoutCallLog(f.location), before);
-  const afterLock = await stat(lock);
-  for (const field of ['ino', 'size', 'mtimeMs', 'ctimeMs']) assert.equal(afterLock[field], beforeLock[field], field);
-  await rm(temporary);
-  assert.equal((await call(client, tool, args)).state, 'confirmed');
-});
-
-for (const value of ['', 'TRUE', 'yes', '1']) test(`invalid --read-only ${JSON.stringify(value)} refuses strictly`, async t => {
-  assert.match(await refusedLaunch(t, await provision(t, false), ['--read-only', value]), /INCOMPATIBLE_OPTIONS/);
-});
-for (const extra of [['--route', 'client'], ['--route', 'shell', '--mode', 'box']]) {
-  test(`read-only refuses incompatible launch ${extra.join(' ')}`, async t => {
-    assert.match(await refusedLaunch(t, await provision(t, false), ['--read-only', 'true', ...extra]), /INCOMPATIBLE_OPTIONS/);
-  });
-}
-
-test('explicit read-only false preserves the ordinary writable shell', async t => {
-  const f = await provision(t), { client } = await connect(t, f, ['--route', 'shell', '--read-only', 'false']);
-  const tools = (await client.listTools()).tools.map(tool => tool.name);
-  for (const name of readerWriters) assert.ok(tools.includes(name), name);
-  assert.equal((await call(client, 'describe_workspace_sek')).readOnly, false);
 });

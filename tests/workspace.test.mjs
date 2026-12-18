@@ -59,6 +59,8 @@ test("actual SDK init installs declared folders, 36 method files and two templat
   const sdk = await client(t, permitted, join(diagnostics, "logs"));
   const tools = (await sdk.listTools()).tools;
   assert.deepEqual(tools.map(tool => tool.name), ["support_discover", "support_prepare", "method_read_sek", "init_workspace_sek", "workspace_tree_sek", "file_read_sek", "workspace_file_sek", "upgrade_workspace_sek"]);
+  for (const name of ['next_step_sek', 'ai_requests_read_sek', 'memos_read_sek', 'memo_add_sek', 'ai_request_done_sek', 'ai_request_drop_sek'])
+    assert.equal((await sdk.callTool({ name, arguments: {} })).isError, true);
   assert.doesNotMatch(sdk.getInstructions(), /sekundanten_start/);
   const notice = 'Det här är en testversion av Sekundanten. Den kan ändras och innehålla fel. Om AI:n inte har hela filen oförändrad lägger du den själv i Osorterat.';
   assert.ok(sdk.getInstructions().includes(`Mention this notice to the person once at the start: ${notice}`));
@@ -87,8 +89,10 @@ test("actual SDK init installs declared folders, 36 method files and two templat
   const createdResult = await sdk.callTool({ name: "init_workspace_sek", arguments: { location, confirm: asked.confirmation.token } });
   const created = createdResult.structuredContent;
   assert.deepEqual(createdResult, { structuredContent: created, content: [{ type: "text", text: JSON.stringify(created) }] });
-  assert.deepEqual(Object.keys(created).sort(), [...replyKeys, 'personView'].sort());
-  assert.deepEqual(created.personView, { textFields: [], initialView: 'generic' });
+  assert.deepEqual(Object.keys(created).sort(), [...replyKeys, 'personView', 'practiceCourse', 'personTexts', 'message'].sort());
+  assert.deepEqual(created.personView, { textFields: ['/personTexts'], firstSentence: '/personTexts', initialView: 'generic' });
+  assert.equal(created.practiceCourse.state, 'added');
+  assert.deepEqual(created.personTexts, created.practiceCourse.personTexts);
   assert.equal(created.ok, true);
   assert.equal(created.service, "sek");
   assert.equal(created.version, version);
@@ -100,9 +104,17 @@ test("actual SDK init installs declared folders, 36 method files and two templat
   assert.equal(created.workspace.path, location);
   assert.deepEqual(created.scopes, [{ ref: "scope:workspace", kind: "workspace" }]);
   const folders = [...layout.layout.folders].sort((a, b) => a.split('/').length - b.split('/').length || Buffer.compare(Buffer.from(a), Buffer.from(b)));
-  assert.deepEqual(created.created, [".init-workspace-reservation.json", ...folders, ...layout.layout.files.map(file => file.path), ".sekundanten.json", "_system/ps-manifest.json"]);
+  const courseLayout = JSON.parse(await readFile('course-layout.json', 'utf8'));
+  const practiceManifest = JSON.parse(await readFile('assets/practice-course/manifest.json', 'utf8'));
+  const practice = 'kurser/Övningskurs (påhittad)';
+  const coursePaths = [practice,
+    ...[...courseLayout.folders, 'anteckningar', 'texter', 'sparat'].sort((a, b) => a.split('/').length - b.split('/').length).map(path => `${practice}/${path}`),
+    ...courseLayout.copies.map(copy => `${practice}/${copy.path}`),
+    ...practiceManifest.courses.sv.files.map(path => `${practice}/${path}`),
+    `${practice}/_system/ps-manifest.json`, `${practice}/${courseLayout.record}`];
+  assert.deepEqual(created.created, [".init-workspace-reservation.json", ...folders, ...layout.layout.files.map(file => file.path), ".sekundanten.json", "_system/ps-manifest.json", ...coursePaths]);
   assert.deepEqual((await snapshot(location)).map(([path]) => path),
-    [".init-workspace-reservation.json", ".sekundanten.json", "_system", "_system/ps-manifest.json", ...layout.layout.folders, ...layout.layout.files.map(file => file.path)].sort());
+    [".init-workspace-reservation.json", ".sekundanten.json", "_system", "_system/ps-manifest.json", ...layout.layout.folders, ...layout.layout.files.map(file => file.path), ...coursePaths].sort());
   const marker = JSON.parse(await readFile(join(location, ".sekundanten.json"), "utf8"));
   assert.equal(marker.workspace, created.workspace.ref);
   assert.deepEqual(marker.layout.folders, layout.layout.folders);

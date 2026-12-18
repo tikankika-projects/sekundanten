@@ -12,6 +12,15 @@ const receivedTests = ['choices', 'export', 'folders', 'lifecycle', 'locks', 'no
 const payload = ['DECLARATION.md', 'README.md', 'src/usage-log.ts', ...receivedTests.map(name => `test/${name}.test.mjs`)];
 const run = promisify(execFile);
 
+test('reception pins usage-log 0.0.11 and its source commit', async () => {
+  const source = await readFile(new URL('SOURCE.md', copy), 'utf8');
+  assert.match(source, /^Source commit: 937e669888599bb90d7a51a1bb552aa82e20acf4$/m);
+  assert.match(source, /^Date copied: 2026-12-10$/m);
+  assert.match(source, /^Declaration version copied: usage-log-0\.0\.11$/m);
+  const declaration = await readFile(new URL('DECLARATION.md', copy), 'utf8');
+  assert.match(declaration, /`usage-log-0\.0\.11`, dated 8 December 2026/);
+});
+
 async function files(directory, prefix = '') {
   const found = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {

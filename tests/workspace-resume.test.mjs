@@ -12,7 +12,7 @@ import { incompleteWorkspaceSetup, workspaceResumeQuestion } from '../dist/perso
 import { callLineSchema } from '../dist/workspace-logs.js';
 import { hasSetupProposal } from '../dist/setup-proposal.js';
 import { fixtureCredential } from '../tools/fixture-credential.mjs';
-import { cleanupAfterTest, drainStdioStderr, fixture, snapshot, temporaryDirectory } from './helpers.mjs';
+import { cleanupAfterTest, drainStdioStderr, fixture, methodTools, snapshot, temporaryDirectory } from './helpers.mjs';
 import { testTime } from './time.mjs';
 
 const reservation = '.init-workspace-reservation.json';
@@ -230,12 +230,12 @@ test('box retains its partial judgement and real stdio exposes no resume operati
   } finally { f.init.basis = basis; }
   // Its real read-only surface follows the completed pointer and cannot choose the markerless partial folder.
   const { client, call, questions } = await f.connect({ mode: 'box', hostAnswer: () => ({ action: 'accept', content: { confirm: true } }) });
-  assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ['describe_workspace_sek', 'file_read_sek', 'workspace_file_sek', 'workspace_tree_sek']);
-  assert.equal((await call('describe_workspace_sek')).readOnly, true);
+  assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ['describe_workspace_sek', 'file_read_sek', ...methodTools, 'workspace_file_sek', 'workspace_tree_sek', 'ai_request_done_sek', 'ai_request_drop_sek', 'memos_read_sek', 'ai_requests_read_sek', 'next_step_sek', 'operation_lookup_sek'].sort());
+  assert.equal((await call('describe_workspace_sek')).readOnly, false);
   // A recorded workspace with a missing folder still reports the existing PARTIAL over real stdio.
   await rm(join(f.anchor, 'Osorterat'), { recursive: true });
   const damaged = await snapshot(f.anchor), partial = await call('describe_workspace_sek');
-  assert.equal(partial.ok, false); assert.equal(partial.code, 'PARTIAL'); assert.equal(partial.readOnly, true);
+  assert.equal(partial.ok, false); assert.equal(partial.code, 'PARTIAL'); assert.equal(partial.readOnly, false);
   assert.equal(partial.isError, true);
   assert.equal(partial.confirmation, undefined); assert.deepEqual(questions, []);
   assert.deepEqual(await snapshot(f.anchor), damaged); assert.deepEqual(await snapshot(f.root), before);

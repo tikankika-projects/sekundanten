@@ -1,6 +1,7 @@
 import { testTime } from './time.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { posix, win32, join, relative } from 'node:path';
@@ -9,11 +10,12 @@ import { test } from 'node:test';
 import { fixtureCredential } from '../tools/fixture-credential.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { rows as readRows, diagnosticFile, cleanupAfterTest, methodReply, checkoutDiagnostics, chosenRootFixture, fixture, serviceEnvironment, temporaryDirectory } from './helpers.mjs';
+import { rows as readRows, diagnosticFile, cleanupAfterTest, methodReply, methodTools, checkoutDiagnostics, chosenRootFixture, fixture, serviceEnvironment, temporaryDirectory } from './helpers.mjs';
+import { boxDescriptionAddition, boxStorage } from '../dist/notes-texts.js';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 
-test('version 2 launch data declares placements, route credentials, runtimes and diagnostics', async () => {
+test('version 2 launch data declares placements, route credentials, runtimes and diagnostics', async t => {
   const launch = JSON.parse(await readFile(join(packageRoot, 'ps-launch.json'), 'utf8'));
   const schemaBytes = await readFile(join(packageRoot, 'kit/ps-launch-v2.schema.json'));
   const source = await readFile(join(packageRoot, 'kit/ps-launch-v2.SOURCE.md'), 'utf8');
@@ -21,7 +23,9 @@ test('version 2 launch data declares placements, route credentials, runtimes and
   assert.ok(pinnedHash, 'The copied launch schema declares its provenance hash');
   assert.equal(createHash('sha256').update(schemaBytes).digest('hex'), pinnedHash, 'Launch schema bytes match the pinned source');
   const validate = new Ajv2020({ strict: false }).compile(JSON.parse(schemaBytes));
-  assert.equal(validate(launch), true, JSON.stringify(validate.errors));
+  await t.test('shipped routes satisfy the reviewed launch schema', () => {
+    assert.equal(validate(launch), true, JSON.stringify(validate.errors));
+  });
   assert.equal(launch.schemaVersion, 2);
   assert.equal(launch.service, 'sek');
   assert.equal(launch.describeTool, 'describe_workspace_sek');
@@ -39,10 +43,11 @@ test('version 2 launch data declares placements, route credentials, runtimes and
     for (const [routeName, route] of Object.entries(placement.routes)) {
       assert.deepEqual(route.args, ['sekundanten.mjs', '--mode', placement.mode, '--route', routeName,
         '--connection-mode', base === 'box' ? 'bridged' : 'local-stdio', '--bundle', 'method-manifest.json',
-        '--client-label', '{clientLabel}', '--log-dir', '{logDir}', ...(['local-macos', 'local-windows'].includes(base) ? ['--writer-lock', 'node-only'] : []), '--developer-mode', name.endsWith('-developer') ? 'true' : 'false']);
+        '--client-label', '{clientLabel}', '--log-dir', '{logDir}', ...(base === 'box' ? ['--box-workspace', '{workspace}'] : []), ...(['local-macos', 'local-windows'].includes(base) ? ['--writer-lock', 'node-only'] : []),
+        '--developer-mode', name.endsWith('-developer') ? 'true' : 'false']);
       assert.deepEqual(route.credential, placement.mode === 'local' && routeName === 'client' ? { mode: 'none' }
         : { mode: 'file', env: 'SEKUNDANTEN_SHELL_CREDENTIAL_FILE', minBytes: 32 });
-      assert.ok(!route.args.includes('{workspace}'), 'box follows its provisioned pointer; local init chooses the location');
+      assert.equal(route.args.includes('{workspace}'), base === 'box', 'only box routes take the supplied workspace');
       for (const value of route.args) {
         assert.ok(!posix.isAbsolute(value) && !win32.isAbsolute(value));
         if (placement.mode === 'local') assert.doesNotMatch(value, /[/\\]|^\.{1,2}$/);
@@ -90,13 +95,21 @@ test('the package-root entry resolves its reviewed bundle independently of the w
   await client.close();
 });
 
-for (const placementName of ['local-macos', 'local-windows', 'local', 'box', 'local-reader']) for (const routeName of ['client', 'shell']) {
+for (const placementName of ['local-macos', 'local-windows', 'local', 'box', 'box-developer', 'local-reader']) for (const routeName of ['client', 'shell']) {
   test(`declared launch reaches its route startup tools on ${placementName}/${routeName}`, async t => {
     const launch = JSON.parse(await readFile(join(packageRoot, 'ps-launch.json'), 'utf8'));
     const route = launch.placements[placementName].routes[routeName];
-    const root = await temporaryDirectory(t, 'sek-declared-launch-'), logs = join(root, 'logs');
+    const box = launch.placements[placementName].mode === 'box';
+    const root = await temporaryDirectory(t, 'sek-declared-launch-');
+    const logs = join(root, 'logs');
     const credential = (await fixtureCredential(root)).SEKUNDANTEN_SHELL_CREDENTIAL_FILE;
-    const args = route.args.map(value => value === '{clientLabel}' ? 'fixture-launch' : value === '{logDir}' ? logs : value);
+    const workspace = join(root, 'box-workspace');
+    if (box) {
+      await mkdir(workspace);
+      const prepared = spawnSync(process.execPath, ['dist/box-setup.js', '--workspace', workspace, '--json'], { encoding: 'utf8' });
+      assert.equal(prepared.status, 0, prepared.stdout + prepared.stderr);
+    }
+    const args = route.args.map(value => value === '{clientLabel}' ? 'fixture-launch' : value === '{logDir}' ? logs : value === '{workspace}' ? workspace : value);
     args[0] = join(packageRoot, args[0]);
     const env = { ...await serviceEnvironment(t), SEKUNDANTEN_STATE_DIR: join(root, 'state'), SEKUNDANTEN_SHELL_CREDENTIAL_FILE: credential };
     if (placementName === 'local-reader' && routeName === 'shell') {
@@ -119,17 +132,16 @@ for (const placementName of ['local-macos', 'local-windows', 'local', 'box', 'lo
     cleanupAfterTest(t, () => client.close(), 'close');
     await client.connect(new StdioClientTransport({ command: process.execPath, args, env, cwd: root, stderr: 'pipe' }));
     const manifest = JSON.parse(await readFile(join(packageRoot, 'method-manifest.json'), 'utf8'));
-    const box = placementName === 'box';
     const notice = 'Det här är en testversion av Sekundanten. Den kan ändras och innehålla fel.' +
       (box || routeName === 'shell' ? '' : ' Om AI:n inte har hela filen oförändrad lägger du den själv i Osorterat.');
-    const availability = box ? ' This connection is read-only; set-up, upgrade, context and course actions are unavailable.'
+    const availability = box ? ` ${routeName === 'shell' ? boxDescriptionAddition.en + ' ' : ''}${boxStorage.en} Set-up, upgrade, context, ordinary study-file editing and course creation are unavailable.`
       : routeName === 'shell' ? ' Set-up, upgrade, context and course actions are unavailable on this connection.' : '';
     const sharedInstructions = ' Mention the test-version notice returned by ' + (box || routeName === 'shell' ? 'describe_workspace_sek' : 'sekundanten_start') + ' once at the start, in their announced language' +
       (box ? '.' : ', and state the version reported by sekundanten_start.') + availability;
     if (box) {
-      assert.match(client.getInstructions(), /^This is a read-only study-folder connection\./);
+      assert.match(client.getInstructions(), /study folder.*method support.*delivery log/);
       assert.equal(client.getInstructions().endsWith(sharedInstructions), true);
-      assert.doesNotMatch(client.getInstructions(), /support_discover|support_prepare|method_read_sek/);
+      for (const name of methodTools) assert.ok(client.getInstructions().includes(name), name);
     } else if (placementName === 'local-reader' && routeName === 'shell') {
       const offered = new Set((await client.listTools()).tools.map(tool => tool.name));
       const instructions = client.getInstructions();
@@ -155,20 +167,24 @@ for (const placementName of ['local-macos', 'local-windows', 'local', 'box', 'lo
     assert.ok(tools.some(tool => tool.name === launch.describeTool));
     const description = (await client.callTool({ name: launch.describeTool, arguments: {} })).structuredContent;
     assert.equal(description.route, routeName);
-    if (placementName !== 'box') assert.equal((await client.callTool({ name: 'sekundanten_start', arguments: {} })).structuredContent.notice, notice);
+    if (!box) assert.equal((await client.callTool({ name: 'sekundanten_start', arguments: {} })).structuredContent.notice, notice);
     assert.equal(description.mode, launch.placements[placementName].mode);
-    assert.equal(description.readOnly, box || placementName === 'local-reader');
+    assert.equal(description.readOnly, placementName === 'local-reader');
     if (placementName === 'local-reader') assert.match(description.workspace, /^workspace:/);
-    if (placementName === 'box') {
-      assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+    if (box) {
+      assert.equal(description.declareAmendment, '0.0.45');
+      assert.equal(description.serviceMode, placementName.endsWith('-developer') ? 'developer' : 'ordinary');
+      assert.ok(!tools.some(tool => tool.name.startsWith('usage_')));
+      assert.ok(!description.actions.some(action => action.name.startsWith('usage.')));
+      for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, ![...methodTools, 'ai_request_add_sek', 'ai_request_add_workspace_sek', 'memo_add_sek', 'ai_request_done_sek', 'ai_request_drop_sek', 'operation_lookup_sek'].includes(tool.name), tool.name);
       assert.match(description.authenticationText.en, /has not verified who you are/);
       assert.match(description.authenticationText.en, /no special role/);
     }
     await client.close();
-    if (placementName === 'local-reader') {
+    if (box || placementName === 'local-reader') {
       const entries = await readdir(root, { recursive: true });
-      assert.ok(!entries.some(path => path.split(/[\\/]/).includes('usage-log')), 'Reader creates no usage-log folder');
-      assert.ok(!entries.some(path => /(?:^|[\\/])usage-.*\.jsonl$/.test(path)), 'Reader creates no usage rows');
+      assert.ok(!entries.some(path => path.split(/[\\/]/).includes('usage-log')), 'Shipped box and Reader routes create no usage-log folder');
+      assert.ok(!entries.some(path => /(?:^|[\\/])usage-.*\.jsonl$/.test(path)), 'Shipped box and Reader routes create no usage rows');
     }
   });
 }

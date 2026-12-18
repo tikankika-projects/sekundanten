@@ -1,3 +1,4 @@
+import { ownWorkLockHelperPath } from './own-work-lock-helper.js';
 import { damagedOwnWork, olderOwnWork, duplicateIdentity, saveOutcomeUnknown, courseListFolder, courseFolderNameInvalid, courseFolderMissing, courseFolderNameUnavailable, courseFolderOutcomeUnknown, courseFolderJournalFull, courseFolderCreated } from './person-texts.js';
 import { coursePath, courseSegments, courseFolderPath, refuseCourse, refuseCourseFolderName, type CourseLocation } from './course-location.js';
 import { loadCourseLayout, type CourseLayout } from './course-layout.js';
@@ -809,7 +810,7 @@ export class OwnWorkStore {
       const known = supportedIdentity(await lstat(path, { bigint: true }));
       if (!known.isFile() || known.nlink !== 1n) refuse('READ_UNAVAILABLE');
     }
-    const release = await acquireQueuedLock(fileURLToPath(new URL('./own-work-lock.py', import.meta.url)), path);
+    const release = await acquireQueuedLock(ownWorkLockHelperPath(), path);
     this.heldLock = release;
     const unlock = async () => { try { await release(); } finally { if (this.heldLock === release) this.heldLock = undefined; } };
     try {
@@ -1179,7 +1180,7 @@ export class OwnWorkStore {
       const document = new OwnDocument(before); document.validateIdentity(request.target.objectId);
       const at = receiptDetails.at < document.metadata.created ? document.metadata.created : receiptDetails.at;
       receiptDetails.at = at;
-      const mutation = document.mutate(request.changes, request.operationId, at, actor, writer);
+      const mutation = document.mutate(request.changes, request.operationId, at, actor, writer());
       if (!isUuid(instance)) refuse('INVALID_INPUT');
       let operation: Operation = { caller: this.caller, format: 2, state: 'prepared', target: request.target, operationId: request.operationId, actor, requestDigest, preparedAt: at,
         beforeRevision: document.revision, observedRevision: document.revision, resultingRevision: hashBytes(mutation.bytes),
@@ -1584,7 +1585,7 @@ export class OwnWorkStore {
       let publication: Buffer | undefined, publishedName: string | undefined;
       if (!record) {
         const objectId = randomUUID(), at = new Date().toISOString();
-        const document = createOwnDocument(request, { id: objectId, actor, at, writer });
+        const document = createOwnDocument(request, { id: objectId, actor, at, writer: writer() });
         const bytes = document.bytes;
         const base = fileBase(request.title);
         const existing = new Set((await readdir(await this.safePath(own))).map(name => name.normalize('NFC').toLowerCase()));

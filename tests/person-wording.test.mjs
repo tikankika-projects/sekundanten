@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import * as texts from '../dist/person-texts.js';
+import { boxStorage } from '../dist/notes-texts.js';
 import { serviceIntroduction, ownWorkCreateAction } from '../dist/shell-declarations.js';
 import { logFixture } from './log-fixture.mjs';
 import { snapshot, snapshotWithoutCallLog } from './helpers.mjs';
@@ -205,9 +206,10 @@ test('box wording follows her language and explains the connection without imple
   const f=await logFixture(t,{mode:'box'});
   for(const language of ['sv','en']){
     f.init.setPersonLanguage(language);const reply=await f.call('describe_workspace_sek');
-    assert.equal(reply.readOnly,true);assert.equal(reply.language,language);
-    assert.match(reply.message,language==='sv'?/skrivskyddad.*läsa.*lokal anslutning/s:/read-only.*read.*local connection/s);
-    assert.doesNotMatch(reply.message,/NOVA|pointer|SEKUNDANTEN_STATE_DIR/);
+    assert.equal(reply.readOnly,false);assert.equal(reply.language,language);
+    assert.deepEqual(reply.dataLocationText,boxStorage);
+    assert.equal(Object.hasOwn(reply,'message'),false);
+    assert.doesNotMatch(reply.dataLocationText[language],/NOVA|pointer|SEKUNDANTEN_STATE_DIR/);
   }
 });
 

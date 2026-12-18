@@ -152,12 +152,13 @@ test('method course declarations share one optional string bounded at 4096 chara
   assert.equal(read.inputSchema.properties.course.type, 'string');
   assert.equal(read.inputSchema.properties.course.maxLength, 4096);
   assert.match(read.inputSchema.properties.course.description, /only.*log.*does not select/s);
-  assert.ok(read.inputSchema.properties.course.title.includes('Kurs'));
+  assert.equal(read.inputSchema.properties.course.title, 'Course folder');
   const description = await f.describe();
   assert.match(description.dataLocationText.sv, /Leveransloggen.*följer med kursmappen.*delar eller flyttar/s);
   assert.match(description.dataLocationText.en, /delivery log.*travels with the course folder.*share or move/s);
   const action = description.actions.find(action => action.tool === 'method_read_sek');
   assert.deepEqual(action.inputSchema, read.inputSchema);
+  assert.deepEqual(action.fieldLabels.course, { sv: 'Kursmapp', en: 'Course folder' });
   assert.deepEqual(tools.find(tool => tool.name === 'support_discover').inputSchema.properties, {});
   const discovery = await f.call('support_discover'); assert.equal(Object.hasOwn(discovery, 'deliveryCourse'), false);
 });

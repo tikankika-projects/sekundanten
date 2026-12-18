@@ -7,7 +7,7 @@
       ["npm", "run", "package", "--", "--output-dir", "{OUT}", "--platform", "win32"]
     ],
     "network": true,
-    "outputs": ["sekundanten-*.mcpb", "sekundanten-*-chatgpt-test.zip", "sekundanten-*-chatgpt-developer-test.zip"],
+    "outputs": ["sekundanten-0.0.36-*.mcpb", "sekundanten-0.0.36-chatgpt-test.zip", "sekundanten-0.0.36-chatgpt-developer-test.zip"],
     "expect_count": 4,
     "platforms": ["darwin"]
   }
